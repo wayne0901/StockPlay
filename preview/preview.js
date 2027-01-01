@@ -7,9 +7,9 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ market, user: me })); } catch {} };
   let me = d ? game.users.get(1) : game.addPlayer(1);
   setInterval(save, 15000);
-  window.TG_LOCAL = async (path, body) => {
+  window.TG_LOCAL = async (path, body, page) => {
     try {
-      market.advance(Date.now());
+      market.advance(Date.now(), page);
       if (path.startsWith('state')) return structuredClone(game.view(me, market, path.split('=')[1]));
       if (path === 'nick') game.setNick(me, body.nick);
       else if (path === 'order') { const t = game.order(me, market, body, Date.now()); save(); return t; }

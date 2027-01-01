@@ -1,7 +1,7 @@
 // 遊戲引擎：市場模擬 + 下單規則。伺服器與試玩版共用，不含任何網路或儲存邏輯。
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
-  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
+  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MAX_AWAY = 864e5, MAX_TICKS = 1500, MIN_DAYS = 3, NEWS_MS = 45000;
   const NEWS_ROUND = 2; // 加 1 就會清空所有玩家已顯示的消息（各清一次，不影響股價）
   const LIMIT = 0.1;
 
@@ -16,7 +16,7 @@
   const NEWS = typeof module !== 'undefined' ? require('./news.js') : root.TG_NEWS;
 
   const tickSize = (p, fund) => fund ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
-  const snap = (p, fund, f = Math.round) => { const t = tickSize(p, fund); return Math.max(0.01, +(f(+(p / t).toFixed(6)) * t).toFixed(2)); };
+  const snap = (p, fund, f = Math.round) => { const t = tickSize(p, fund); return Math.max(0.01, Math.round(f(Math.round(p / t * 1e6) / 1e6) * t * 100) / 100); };
   // 可重現的亂數：同一個市場、同一條序列、同一個時刻永遠得到同一個值，所以 K 線不必儲存，要看時再重算
   const mix = h => { h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); return (h ^ h >>> 16) >>> 0; };
   const strHash = s => { let h = 0x811c9dc5; for (const c of s) h = Math.imul(h ^ c.codePointAt(), 0x01000193); return mix(h); };
@@ -33,7 +33,7 @@
   // 每檔只存現價與少量定期快照；K 線由最近的快照重跑同一組亂數得出
   class Market {
     constructor(saved, bases) {
-      this.speed = 1; this.paused = false; this.carry = 0; this.newsCarry = 0; this.last = Date.now();
+      this.speed = 1; this.paused = false; this.carry = 0; this.newsCarry = 0; this.owed = 0; this.page = ''; this.last = Date.now();
       this.t = this.t0 = 0; this.news = []; this.push = []; this.deck = [];
       this.seed = [0, 0].map(() => Math.floor(Math.random() * 4294967296));
       const start = STOCKS.map((s, i) => snap(bases?.[s.code] > 0 ? bases[s.code] : s.base, FUND[i]));
@@ -44,7 +44,7 @@
         for (const [c, i] of old) if (!IDX.has(c)) this.gone.set(c, saved.p[i]);
         // 依代號對回，日後清單增減也不會錯位；新上市的從起始價開始
         const fit = a => Float64Array.from(STOCKS, (s, i) => old.has(s.code) ? a[old.get(s.code)] : start[i]);
-        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'last', 't', 't0', 'news', 'push', 'seed', 'deck']) if (saved[k] !== undefined) this[k] = saved[k];
+        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'owed', 'page', 'last', 't', 't0', 'news', 'push', 'seed', 'deck']) if (saved[k] !== undefined) this[k] = saved[k];
         for (const k of ['base', 'p', 'raw', 'prev']) this[k] = fit(saved[k]);
         this.snaps = saved.snaps.map(x => ({ t: x.t, p: fit(x.p) }));
       } else {
@@ -63,22 +63,29 @@
     toJSON() {
       const a = x => Array.from(x);
       return {
-        v: 2, codes: STOCKS.map(s => s.code).join(), speed: this.speed, paused: this.paused, carry: this.carry, newsCarry: this.newsCarry, last: this.last,
+        v: 2, codes: STOCKS.map(s => s.code).join(), speed: this.speed, paused: this.paused, carry: this.carry, newsCarry: this.newsCarry, owed: this.owed, page: this.page, last: this.last,
         t: this.t, t0: this.t0, news: this.news, newsRound: NEWS_ROUND, push: this.push, deck: this.deck, seed: this.seed,
         base: a(this.base), p: a(this.p), raw: a(this.raw), prev: a(this.prev), snaps: this.snaps.map(x => ({ t: x.t, p: a(x.p) }))
       };
     }
     setLimits(i) { [this.hi[i], this.lo[i]] = limits(this.prev[i], FUND[i]); }
-    // 依玩家選的速度推進。超過 15 秒沒有請求視為離線，離線期間市場不動
-    advance(now) {
-      const real = Math.min(Math.max(now - this.last, 0), MAX_GAP);
+    // 依玩家選的速度推進。page 是網頁開啟期間不變的代號：同一頁回來，代表只是放在背景，補上整段時間；
+    // 換了一頁（關閉後重開）則超過 15 秒的空檔不計，市場等於停著
+    advance(now, page) {
+      const open = !!page && page === this.page, gap = Math.min(Math.max(now - this.last, 0), open ? MAX_AWAY : MAX_GAP);
+      if (page) { if (!open) this.owed = 0; this.page = page; }
       this.last = now;
       if (this.paused) return;
-      // 消息依真實時間每 45 秒一則，不受倍速影響；暫停與離線不計
-      this.newsCarry += real;
-      if (this.newsCarry >= NEWS_MS) { this.newsCarry -= NEWS_MS; this.publish(now); }
-      this.carry += real * this.speed;
-      while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(); }
+      this.owed += gap;
+      // 離開很久時分多次補完，避免一次佔用太久
+      for (let budget = MAX_TICKS; this.owed > 0 && budget > 0;) {
+        // 消息依真實時間每 45 秒一則，不受倍速影響；暫停與離線不計
+        const step = Math.min(this.owed, NEWS_MS - this.newsCarry);
+        this.owed -= step; this.newsCarry += step;
+        if (this.newsCarry >= NEWS_MS) { this.newsCarry = 0; this.publish(now - this.owed); }
+        this.carry += step * this.speed;
+        while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(); budget--; }
+      }
     }
     publish(now) {
       // 像洗牌一樣抽：全部出現過一輪才會重複，也避免連續兩則同一主題
@@ -98,7 +105,7 @@
     control({ speed, paused }) {
       if (speed !== undefined && !SPEEDS.includes(speed)) throw new GameError('沒有這個速度');
       if (paused !== undefined && typeof paused !== 'boolean') throw new GameError('資料格式錯誤');
-      if (speed !== undefined) this.speed = speed;
+      if (speed !== undefined) { this.owed *= this.speed / speed; this.speed = speed; } // 還沒補完的行情維持原本的長度
       if (paused !== undefined) this.paused = paused;
     }
     // 第 i 個時刻，某類股與大盤的共同漲跌
@@ -241,7 +248,7 @@
       const mine = rows => rows.find(r => r.me)?.rank || 0;
       return {
         me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
-        speed: m.speed, paused: m.paused,
+        speed: m.speed, paused: m.paused, behind: !m.paused && m.owed > 0,
         players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news,
         left: (TICKS_PER_DAY - (m.t && (m.t - 1) % TICKS_PER_DAY + 1)) * TICK_MS / 1000,
         version: VERSION, p: Array.from(m.p), prev: Array.from(m.prev), // 依 STOCKS 順序

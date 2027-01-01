@@ -64,7 +64,7 @@ async function createBackend(q) {
 
   // 只把正在玩的玩家的市場放在記憶體，閒置 10 分鐘後存檔移除
   const live = new Map();
-  function marketOf(u) {
+  function marketOf(u, page) {
     let e = live.get(u.id);
     if (!e) {
       const [row] = q('SELECT v FROM markets WHERE user=?', u.id);
@@ -73,7 +73,7 @@ async function createBackend(q) {
       if (game.cashOut(u, e.m, Date.now())) persist(e);
       for (const x of live.values()) if (Date.now() - x.m.last > IDLE_MS && x !== e) { persist(x); live.delete(x.u.id); }
     }
-    e.m.advance(Date.now());
+    e.m.advance(Date.now(), page);
     return e;
   }
   function persist(e) { game.settle(e.u, e.m); putMarket(e.u.id, JSON.stringify(e.m)); save(e.u); e.savedAt = Date.now(); }
@@ -125,17 +125,18 @@ async function createBackend(q) {
       }
     }
     if (!user) { out.status = 401; return { error: '請先登入' }; }
+    const page = /^[a-z0-9]{8,40}$/.exec(r.query.get('page') || '')?.[0];
     switch (r.method + ' ' + r.path) {
       case 'POST /api/logout': q('DELETE FROM sessions WHERE token=?', sha(t)); setCookie('', 0); return { ok: true };
       case 'GET /api/state': {
-        const e = marketOf(user), v = game.view(user, e.m, r.query.get('code'));
+        const e = marketOf(user, page), v = game.view(user, e.m, r.query.get('code'));
         if (Date.now() - e.savedAt > SAVE_MS && !e.m.paused) persist(e);
         return v;
       }
-      case 'POST /api/speed': { const e = marketOf(user); e.m.control(body); persist(e); return { ok: true }; }
+      case 'POST /api/speed': { const e = marketOf(user, page); e.m.control(body); persist(e); return { ok: true }; }
       case 'POST /api/nick': game.setNick(user, body.nick); save(user); return { ok: true };
       // 成交時一併存市場，避免重啟後價格退回成交之前
-      case 'POST /api/order': { const e = marketOf(user), tr = game.order(user, e.m, body, Date.now()); persist(e); return tr; }
+      case 'POST /api/order': { const e = marketOf(user, page), tr = game.order(user, e.m, body, Date.now()); persist(e); return tr; }
     }
     out.status = 404; return { error: '找不到' };
   }

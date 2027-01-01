@@ -9,13 +9,22 @@ const pct = x => sign(x) + (x * 100).toFixed(2) + '%';
 const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 // 正式版呼叫伺服器；試玩版由 preview.js 提供 window.TG_LOCAL
+// 這一頁的代號：重新整理或放在背景時不變，關閉網頁後失效，伺服器靠它分辨「在背景」與「已關閉」
+let page = '';
+function newPage() { page = Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8).padEnd(6, '0')).join(''); try { sessionStorage.setItem('page', page); } catch {} }
+try {
+  const left = Number(sessionStorage.getItem('left')); sessionStorage.removeItem('left');
+  if (!left || Date.now() - left < 30000) page = sessionStorage.getItem('page') || '';
+} catch {}
+if (!page) newPage();
+addEventListener('pagehide', e => { if (!e.persisted) try { sessionStorage.setItem('left', Date.now()); } catch {} });
 async function http(path, body) {
-  const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const r = await fetch('/api/' + path + (path.includes('?') ? '&' : '?') + 'page=' + page, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json();
   if (!r.ok) throw Object.assign(new Error(d.error || '發生錯誤'), { status: r.status });
   return d;
 }
-const call = window.TG_LOCAL || http;
+const call = window.TG_LOCAL ? (path, body) => window.TG_LOCAL(path, body, page) : http;
 
 let S = null, code = '2330', side = 'buy', unit = 1, sector = '', sort = '', shown = 60, order = null, mode = 'login', tab = 'market', boardKind = 'total', seq = 0, toastT;
 const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[key] === String(val)));
@@ -108,7 +117,7 @@ function drawChart() {
 }
 function drawOrder() {
   const p = quote(code)[0], q = shares(), net = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
-  const bad = !q ? '請輸入數量（正整數）' : buy && net > S.me.cash ? `現金不足，最多可買 ${n0(maxBuy(p))} 股` : !buy && q > have ? `持股不足，目前持有 ${n0(have)} 股` : '';
+  const bad = S.behind ? '正在補上你離開期間的行情' : !q ? '請輸入數量（正整數）' : buy && net > S.me.cash ? `現金不足，最多可買 ${n0(maxBuy(p))} 股` : !buy && q > have ? `持股不足，目前持有 ${n0(have)} 股` : '';
   $('est').textContent = bad || `${buy ? '預估支出' : '預估收入'} $${n0(net)}`;
   $('send').disabled = !!bad; $('send').className = 'go' + (buy ? '' : ' sell');
   $('send').textContent = `${buy ? '買進' : '賣出'} ${BY[code].name}${q ? ` ${n0(q)} 股` : ''}`;
@@ -158,7 +167,7 @@ async function submit(e, path, body) {
 }
 $('auth').onsubmit = e => submit(e, mode, { account: $('account').value, password: $('password').value });
 $('nickform').onsubmit = e => submit(e, 'nick', { nick: $('nick').value });
-$('logout').onclick = async () => { try { await call('logout', {}); seq++; $('nick').value = ''; tab = 'market'; gate(!!window.TG_LOCAL); } catch { toast('登出失敗，請再試一次'); } };
+$('logout').onclick = async () => { try { await call('logout', {}); newPage(); seq++; $('nick').value = ''; tab = 'market'; gate(!!window.TG_LOCAL); } catch { toast('登出失敗，請再試一次'); } };
 $('speed').innerHTML = '<button id="pause"></button><div id="rates">' + SPEEDS.map(r => `<button data-r="${r}" aria-label="${r} 倍速">${r}x</button>`).join('') + '</div>';
 async function control(body) {
   try { await call('speed', body); } catch (x) { toast(x.status ? x.message : '連線失敗，請再試一次'); }
@@ -203,13 +212,13 @@ new ResizeObserver(() => { if (S && tab === 'market') drawChart(); }).observe($(
   s += `<path d="M${X - 24} 230V196H${X - 12}V166H${X + 12}V196H${X + 24}V230Z" fill="url(#t)"/><path d="M${X} 166V80" stroke="#fff3e6" stroke-width="6"/>`;
   $('sky').innerHTML = s;
 }
-// 速度越快更新越密；暫停時只偶爾更新排行榜，節省免費方案的請求額度
+// 放在背景時每分鐘更新一次（手機可能完全凍結，回來時由伺服器補上）。速度越快更新越密；暫停時只偶爾更新排行榜，節省免費方案的請求額度
 let timer;
 function schedule() {
   clearTimeout(timer);
-  const wait = !S ? 5000 : S.paused ? 20000 : S.speed >= 10 ? 2000 : S.speed >= 5 ? 3000 : 5000;
-  timer = setTimeout(async () => { if (!document.hidden && (S || !$('nickform').hidden)) await load(); schedule(); }, wait);
+  const wait = S?.behind ? 50 : document.hidden ? 60000 : !S ? 5000 : S.paused ? 20000 : S.speed >= 10 ? 2000 : S.speed >= 5 ? 3000 : 5000;
+  timer = setTimeout(async () => { if (S || !$('nickform').hidden) await load(); schedule(); }, wait);
 }
 load().then(schedule);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S) load(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) schedule(); else if (S) load().then(schedule); });
 }
