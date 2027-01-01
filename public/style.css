@@ -46,3 +46,6 @@ nav{order:5;width:100%}nav button{flex:1}#who{margin-left:auto}#sum{display:grid
 #mine thead{display:none}#mine tr{display:grid;grid-template-columns:1fr 1fr;padding:12px 0;border-bottom:1px solid var(--line)}#mine td{border:0;padding:3px 0;text-align:left}#mine td:first-child{grid-column:1/-1}#mine td::before{content:attr(data-l) " ";color:var(--dim);font-size:14px}
 #rank .board li{font-size:16px;grid-template-columns:2em minmax(0,1fr) auto}#rank .board em:last-child{display:none}}
 h1 small{display:block;font-size:20px;font-weight:700;margin-top:6px}
+#speed{display:flex;gap:10px;margin-top:14px;max-width:620px}#pause{border:1px solid #ffffff80;font-weight:700;min-width:84px}#pause[aria-pressed=true]{background:#ffd9a0;color:#4a0a14;border-color:#ffd9a0}
+#rates{display:flex;flex:1;background:#8d0b20;border-radius:10px;padding:2px}#rates button{flex:1;padding:0}#rates [aria-pressed=true]{background:#fff;color:#8d0b20;font-weight:700}
+@media(max-width:760px){#speed{gap:8px}#pause{min-width:64px;padding:0 8px}}

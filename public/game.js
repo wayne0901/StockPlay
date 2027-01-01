@@ -1,6 +1,7 @@
 // 遊戲引擎：市場模擬 + 下單規則。伺服器與試玩版共用，不含任何網路或儲存邏輯。
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
+  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000;
   const FEE = 0.001425, TAX = 0.003, LIMIT = 0.1;
 
   // [代號, 名稱, 類股, 證交所 2026/12/31 收盤價]；伺服器首次啟動時會改抓最新收盤價
@@ -40,6 +41,7 @@
 
   class Market {
     constructor(saved, bases) {
+      this.speed = 1; this.paused = false; this.carry = 0; this.last = Date.now();
       if (saved) { Object.assign(this, saved); return; }
       this.t = 0; this.news = []; this.push = []; this.q = {};
       for (const s of STOCKS) {
@@ -54,6 +56,20 @@
         x.k[x.k.length - 1][3] = x.p; x.prev = x.o = x.h = x.l = x.p;
       }
       this.t = 0; this.news = []; this.push = [];
+    }
+    // 依玩家選的速度推進。超過 15 秒沒有請求視為離線，離線期間市場不動
+    advance(now) {
+      const real = Math.min(Math.max(now - this.last, 0), MAX_GAP);
+      this.last = now;
+      if (this.paused) return;
+      this.carry += real * this.speed;
+      while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(now); }
+    }
+    control({ speed, paused }) {
+      if (speed !== undefined && !SPEEDS.includes(speed)) throw new GameError('沒有這個速度');
+      if (paused !== undefined && typeof paused !== 'boolean') throw new GameError('資料格式錯誤');
+      if (speed !== undefined) this.speed = speed;
+      if (paused !== undefined) this.paused = paused;
     }
     tick(now) {
       const newDay = this.t % TICKS_PER_DAY === 0, newK = this.t % TICKS_PER_CANDLE === 0;
@@ -88,10 +104,11 @@
 
   const nickKey = n => n.normalize('NFKC').toLowerCase();
 
+  // 每位玩家有自己的市場 m；u.worth 是最近一次結算的總資產，供排行榜使用
   class Game {
-    constructor(market, users = []) { this.market = market; this.users = new Map(users.map(u => [u.id, u])); }
+    constructor(users = []) { this.users = new Map(users.map(u => [u.id, u])); }
     addPlayer(id) {
-      const u = { id, nick: null, cash: START_CASH, pos: {}, trades: [] };
+      const u = { id, nick: null, cash: START_CASH, pos: {}, trades: [], worth: START_CASH };
       this.users.set(id, u); return u;
     }
     setNick(u, raw) {
@@ -101,17 +118,17 @@
       for (const o of this.users.values()) if (o.nick && nickKey(o.nick) === nickKey(nick)) throw new GameError('這個暱稱已經有人使用');
       u.nick = nick;
     }
-    worth(u) {
+    settle(u, m) {
       let v = u.cash;
-      for (const c in u.pos) v += Math.round(u.pos[c].q * this.market.q[c].p);
-      return v;
+      for (const c in u.pos) v += Math.round(u.pos[c].q * m.q[c].p);
+      return u.worth = v;
     }
-    order(u, { code, side, qty }, now) {
+    order(u, m, { code, side, qty }, now) {
       if (!u.nick) throw new GameError('請先設定暱稱');
       if (typeof code !== 'string' || !Object.hasOwn(BY, code)) throw new GameError('找不到這檔股票');
       if (side !== 'buy' && side !== 'sell') throw new GameError('委託方向錯誤');
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e8) throw new GameError('股數需為正整數');
-      const price = this.market.q[code].p, amount = Math.round(price * qty), f = fee(amount, qty);
+      const price = m.q[code].p, amount = Math.round(price * qty), f = fee(amount, qty);
       const pos = u.pos[code] || { q: 0, cost: 0 };
       let tax = 0, net, pnl = null;
       if (side === 'buy') {
@@ -127,15 +144,18 @@
       }
       const trade = { at: now, code, side, qty, price, fee: f, tax, net, pnl };
       u.trades.unshift(trade); u.trades.length = Math.min(u.trades.length, 100);
+      this.settle(u, m);
       return trade;
     }
-    view(u, code) {
-      const m = this.market, all = [...this.users.values()].filter(x => x.nick)
-        .map(x => ({ nick: x.nick, worth: this.worth(x), me: x === u })).sort((a, b) => b.worth - a.worth);
+    view(u, m, code) {
+      this.settle(u, m);
+      const all = [...this.users.values()].filter(x => x.nick)
+        .map(x => ({ nick: x.nick, worth: x.worth ?? START_CASH, me: x === u })).sort((a, b) => b.worth - a.worth);
       let rank = 0;
       all.forEach((r, i) => { r.rank = i && r.worth === all[i - 1].worth ? all[i - 1].rank : i + 1; if (r.me) rank = r.rank; });
       return {
-        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: this.worth(u), rank },
+        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, rank },
+        speed: m.speed, paused: m.paused,
         players: all.length, board: all.slice(0, 100), news: m.news,
         left: (TICKS_PER_DAY - (m.t && (m.t - 1) % TICKS_PER_DAY + 1)) * TICK_MS / 1000,
         quotes: Object.fromEntries(Object.entries(m.q).map(([c, x]) => [c, [x.p, x.prev, x.o, x.h, x.l]])),
@@ -143,6 +163,6 @@
       };
     }
   }
-  const api = { START_CASH, TICK_MS, FEE, TAX, STOCKS, BY, SECTORS, Market, Game, GameError, fee, snap, tickSize };
+  const api = { START_CASH, TICK_MS, SPEEDS, FEE, TAX, STOCKS, BY, SECTORS, Market, Game, GameError, fee, snap, tickSize };
   if (typeof module !== 'undefined') module.exports = api; else root.TG = api;
 })(globalThis);

@@ -2,9 +2,9 @@
 // 帳號、登入、儲存與 API。Cloudflare（worker.js）與 Node（server.js）共用。
 // q(sql, ...參數) 執行一句 SQL 並回傳資料列陣列。
 const crypto = require('node:crypto');
-const { Market, Game, GameError, STOCKS, TICK_MS } = require('./public/game.js');
+const { Market, Game, GameError, STOCKS } = require('./public/game.js');
 
-const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, MAX_CATCH_UP = 4800;
+const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, IDLE_MS = 6e5, PRICES_MS = 72e6;
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
 
@@ -22,7 +22,7 @@ function credentials(b) {
   return { account, password };
 }
 
-// 首次建立市場時抓一次證交所每日收盤價；失敗就用內建參考價
+// 新玩家的市場從證交所最近收盤價出發；抓不到就用內建參考價
 async function closingPrices() {
   try {
     const r = await fetch('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', { signal: AbortSignal.timeout(10000) });
@@ -38,27 +38,45 @@ async function createBackend(q) {
   q('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, account TEXT UNIQUE NOT NULL, pass TEXT NOT NULL, data TEXT)');
   q('CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL, expires INTEGER NOT NULL)');
   q('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+  q('CREATE TABLE IF NOT EXISTS markets(user INTEGER PRIMARY KEY, v TEXT NOT NULL)');
   q('DELETE FROM sessions WHERE expires<?', Date.now());
 
-  const [stored] = q("SELECT v FROM kv WHERE k='market'");
-  const market = stored ? new Market(JSON.parse(stored.v)) : new Market(null, await closingPrices());
-  market.last ??= Date.now();
-  let savedAt = 0;
-  function saveMarket() {
-    q("INSERT INTO kv VALUES('market',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", JSON.stringify(market));
-    savedAt = Date.now();
-  }
-  // 沒有人在線時不用計時器空轉；下一個請求進來時再補跑錯過的時間（最多 4 小時）
-  function advance() {
-    const now = Date.now(), due = Math.floor((now - market.last) / TICK_MS);
-    if (due > MAX_CATCH_UP) market.last += (due - MAX_CATCH_UP) * TICK_MS;
-    while (now - market.last >= TICK_MS) { market.last += TICK_MS; market.tick(market.last); }
-    if (due > 0 && now - savedAt > SAVE_MS) saveMarket();
-  }
-  saveMarket(); advance();
+  const getKv = k => { const [r] = q('SELECT v FROM kv WHERE k=?', k); return r && JSON.parse(r.v); };
+  const setKv = (k, v) => q('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
+  const putMarket = (id, json) => q('INSERT INTO markets VALUES(?,?) ON CONFLICT(user) DO UPDATE SET v=excluded.v', id, json);
 
-  const game = new Game(market, q('SELECT data FROM users WHERE data IS NOT NULL').map(r => JSON.parse(r.data)));
+  let prices = getKv('prices');
+  if (!prices || Date.now() - prices.at > PRICES_MS) {
+    prices = { at: Date.now(), bases: await closingPrices() || prices?.bases || null };
+    setKv('prices', prices);
+  }
+
+  const game = new Game(q('SELECT data FROM users WHERE data IS NOT NULL').map(r => JSON.parse(r.data)));
   const save = u => q('UPDATE users SET data=? WHERE id=?', JSON.stringify(u), u.id);
+
+  // 舊版所有玩家共用一個市場：各複製一份，持股價格才不會跳動
+  const legacy = getKv('market');
+  if (legacy) {
+    const m = new Market({ ...legacy, last: Date.now() }), json = JSON.stringify(m);
+    for (const u of game.users.values()) { putMarket(u.id, json); game.settle(u, m); save(u); }
+    q("DELETE FROM kv WHERE k='market'");
+  }
+
+  // 只把正在玩的玩家的市場放在記憶體，閒置 10 分鐘後存檔移除
+  const live = new Map();
+  function marketOf(u) {
+    let e = live.get(u.id);
+    if (!e) {
+      const [row] = q('SELECT v FROM markets WHERE user=?', u.id);
+      e = { u, m: new Market(row && JSON.parse(row.v), prices.bases), savedAt: 0 };
+      live.set(u.id, e);
+      for (const x of live.values()) if (Date.now() - x.m.last > IDLE_MS && x !== e) { persist(x); live.delete(x.u.id); }
+    }
+    e.m.advance(Date.now());
+    return e;
+  }
+  function persist(e) { game.settle(e.u, e.m); putMarket(e.u.id, JSON.stringify(e.m)); save(e.u); e.savedAt = Date.now(); }
+  const saveAll = () => { for (const e of live.values()) persist(e); };
   const dummy = await hash('dummy-password');
 
   const hits = new Map();
@@ -108,10 +126,15 @@ async function createBackend(q) {
     if (!user) { out.status = 401; return { error: '請先登入' }; }
     switch (r.method + ' ' + r.path) {
       case 'POST /api/logout': q('DELETE FROM sessions WHERE token=?', sha(t)); setCookie('', 0); return { ok: true };
-      case 'GET /api/state': return game.view(user, r.query.get('code'));
+      case 'GET /api/state': {
+        const e = marketOf(user), v = game.view(user, e.m, r.query.get('code'));
+        if (Date.now() - e.savedAt > SAVE_MS && !e.m.paused) persist(e);
+        return v;
+      }
+      case 'POST /api/speed': { const e = marketOf(user); e.m.control(body); persist(e); return { ok: true }; }
       case 'POST /api/nick': game.setNick(user, body.nick); save(user); return { ok: true };
       // 成交時一併存市場，避免重啟後價格退回成交之前
-      case 'POST /api/order': { const tr = game.order(user, body, Date.now()); save(user); saveMarket(); return tr; }
+      case 'POST /api/order': { const e = marketOf(user), tr = game.order(user, e.m, body, Date.now()); persist(e); return tr; }
     }
     out.status = 404; return { error: '找不到' };
   }
@@ -119,13 +142,13 @@ async function createBackend(q) {
   // r: { method, path, query, type, body, cookie, ip, https }；回傳 { status, cookie?, json }
   async function handle(r) {
     const out = { status: 200 };
-    try { advance(); out.json = JSON.stringify(await route(r, out)); }
+    try { out.json = JSON.stringify(await route(r, out)); }
     catch (e) {
       const known = e instanceof GameError; if (!known) console.error(e);
       out.status = known ? 400 : 500; out.json = JSON.stringify({ error: known ? e.message : '伺服器發生錯誤' });
     }
     return out;
   }
-  return { handle, saveMarket };
+  return { handle, saveAll };
 }
 module.exports = { createBackend };

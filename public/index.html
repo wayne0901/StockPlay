@@ -33,6 +33,7 @@
       <nav id="tabs"><button data-v="market">市場</button><button data-v="mine">我的庫存</button><button data-v="rank">排行榜</button></nav>
       <span id="who"></span><button id="logout">登出</button></div>
     <dl id="sum"></dl>
+    <div id="speed" role="group" aria-label="市場速度"></div>
   </header>
   <p id="offline" hidden role="status">連線中斷，正在重新連線。</p>
   <div class="view" id="market">
@@ -52,7 +53,7 @@
   </div>
   <div class="view" id="mine" hidden><h2>我的庫存</h2><div id="pos"></div><h2>交易紀錄</h2><div id="trades"></div></div>
   <div class="view" id="rank" hidden><h2>排行榜</h2><p id="count"></p><ol id="board" class="board"></ol></div>
-  <footer>起始價取自證交所收盤價，之後由遊戲模擬，非真實行情；市場消息皆為虛構，與所列公司無關，不構成投資建議。24 小時開放，每 10 分鐘為一個交易日，漲跌幅上限 10%。手續費 0.1425%，賣出另收證交稅 0.3%。</footer>
+  <footer>起始價取自證交所收盤價，之後由遊戲模擬，非真實行情；市場消息皆為虛構，與所列公司無關，不構成投資建議。每位玩家有自己的市場，可調速度或暫停，離線時自動暫停。1 倍速下每 10 分鐘為一個交易日，漲跌幅上限 10%。手續費 0.1425%，賣出另收證交稅 0.3%。</footer>
 </div>
 <div id="toast" role="status"></div>
 <script src="game.js"></script><script src="app.js"></script>

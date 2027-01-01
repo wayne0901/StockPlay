@@ -1,20 +1,20 @@
 const { test } = require('node:test'), assert = require('node:assert');
 const { Market, Game, STOCKS, tickSize, START_CASH } = require('../public/game.js');
-const mk = () => { const g = new Game(new Market()), u = g.addPlayer(1); g.setNick(u, '小明'); return { g, u }; };
+const mk = () => { const g = new Game(), m = new Market(), u = g.addPlayer(1); g.setNick(u, '小明'); return { g, m, u }; };
 
 test('起始資金 100 萬，買賣費用正確', () => {
-  const { g, u } = mk(); assert.equal(u.cash, START_CASH);
-  g.market.q['2330'].p = 1000;
-  g.order(u, { code: '2330', side: 'buy', qty: 100 }, 0);
+  const { g, m, u } = mk(); assert.equal(u.cash, START_CASH);
+  m.q['2330'].p = 1000;
+  g.order(u, m, { code: '2330', side: 'buy', qty: 100 }, 0);
   assert.equal(u.cash, 1e6 - 100000 - 142);
-  const t = g.order(u, { code: '2330', side: 'sell', qty: 100 }, 0);
+  const t = g.order(u, m, { code: '2330', side: 'sell', qty: 100 }, 0);
   assert.equal(u.cash, 1e6 - 142 - 142 - 300); assert.equal(t.pnl, -584); assert.deepEqual(u.pos, {});
 });
 test('拒絕不合法委託且不改變資產', () => {
-  const { g, u } = mk(), before = JSON.stringify(u);
+  const { g, m, u } = mk(), before = JSON.stringify(u);
   for (const o of [{ code: '2330', side: 'buy', qty: 1000000 }, { code: '2330', side: 'sell', qty: 1 }, { code: '2330', side: 'buy', qty: -5 },
     { code: '2330', side: 'buy', qty: 1.5 }, { code: '2330', side: 'buy', qty: '10' }, { code: 'constructor', side: 'buy', qty: 1 }, { code: '2330', side: 'x', qty: 1 }])
-    assert.throws(() => g.order(u, o, 0));
+    assert.throws(() => g.order(u, m, o, 0));
   assert.equal(JSON.stringify(u), before);
 });
 test('暱稱不可重複、不可更改', () => {
@@ -30,4 +30,12 @@ test('長時間模擬：漲跌幅 10% 內、符合升降單位、價格不失控
   }
   const r = STOCKS.map(s => m.q[s.code].p / m.q[s.code].base).sort((a, b) => a - b);
   console.log('現價/起始價 範圍', r[0].toFixed(2), r.at(-1).toFixed(2)); assert.ok(r[0] > .2 && r.at(-1) < 4);
+});
+test('速度與暫停：倍速推進、暫停不動、離線不補跑', () => {
+  const m = new Market(); let now = m.last;
+  const run = () => { const t = m.t; now += 6000; m.advance(now); return m.t - t; };
+  for (const speed of [1, 2, 3, 5, 10, 20]) { m.control({ speed }); assert.equal(run(), 2 * speed); }
+  m.control({ paused: true }); const p = JSON.stringify(m.q); assert.equal(run(), 0); assert.equal(JSON.stringify(m.q), p);
+  m.control({ paused: false, speed: 1 }); now += 864e5; const t = m.t; m.advance(now); assert.equal(m.t - t, 5);
+  for (const bad of [{ speed: 7 }, { speed: '2' }, { paused: 1 }]) assert.throws(() => m.control(bad));
 });

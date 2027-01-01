@@ -1,5 +1,5 @@
 {
-const { STOCKS, BY, SECTORS, START_CASH, TAX, fee } = TG;
+const { STOCKS, BY, SECTORS, SPEEDS, START_CASH, TAX, fee } = TG;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
 const n0 = x => Math.round(x).toLocaleString('zh-TW');
@@ -79,7 +79,7 @@ function drawChart() {
     s += `<line x1="${x}" x2="${x}" y1="${y(h)}" y2="${y(l)}" stroke="${col}"/><rect x="${x - w / 2}" width="${w}" y="${y(Math.max(o, c))}" height="${Math.max(1.5, Math.abs(y(o) - y(c)))}" fill="${col}"/>`;
   });
   const p = S.quotes[code][0];
-  s += `<line x1="0" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--ink)" stroke-dasharray="3 4"/><text x="0" y="${H - 4}">${show.length} 分鐘前</text><text x="${W - R}" y="${H - 4}" text-anchor="end">現在</text>`;
+  s += `<line x1="0" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--ink)" stroke-dasharray="3 4"/><text x="0" y="${H - 4}">${show.length} 根 K 線前</text><text x="${W - R}" y="${H - 4}" text-anchor="end">現在</text>`;
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
 }
 function drawOrder() {
@@ -114,14 +114,16 @@ function drawMine() {
     [when(t.at), BY[t.code].name, t.side === 'buy' ? '買進' : '賣出', n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
-  const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left);
+  const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left / S.speed);
   $('who').textContent = m.nick;
-  $('sum').innerHTML = [['總資產', '$' + n0(m.worth)], ['可用現金', '$' + n0(m.cash)], ['總損益', `${sign(d)}${n0(d)}（${pct(d / START_CASH)}）`], ['排名', `第 ${m.rank} 名，共 ${S.players} 人`], ['距離收盤', `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`]]
+  $('sum').innerHTML = [['總資產', '$' + n0(m.worth)], ['可用現金', '$' + n0(m.cash)], ['總損益', `${sign(d)}${n0(d)}（${pct(d / START_CASH)}）`], ['排名', `第 ${m.rank} 名，共 ${S.players} 人`], ['距離收盤', S.paused ? '已暫停' : `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`]]
     .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+  $('pause').textContent = S.paused ? '繼續' : '暫停'; $('pause').setAttribute('aria-pressed', S.paused);
+  press($('rates'), 'r', S.speed);
   document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== tab);
   $('tabs').querySelectorAll('button').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (tab === 'market') drawMarket(); else if (tab === 'mine') drawMine();
-  else { $('count').textContent = `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。`; $('board').innerHTML = S.board.map(r => boardRow(r, true)).join(''); }
+  else { $('count').textContent = `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。每位玩家的市場走勢各自獨立。`; $('board').innerHTML = S.board.map(r => boardRow(r, true)).join(''); }
 }
 function pick(c) { code = c; tab = 'market'; S.candles = []; $('chart').innerHTML = ''; draw(); load(); if (matchMedia('(max-width:760px)').matches) $('detail').scrollIntoView(); }
 
@@ -134,6 +136,13 @@ async function submit(e, path, body) {
 $('auth').onsubmit = e => submit(e, mode, { account: $('account').value, password: $('password').value });
 $('nickform').onsubmit = e => submit(e, 'nick', { nick: $('nick').value });
 $('logout').onclick = async () => { try { await call('logout', {}); seq++; $('nick').value = ''; tab = 'market'; gate(!!window.TG_LOCAL); } catch { toast('登出失敗，請再試一次'); } };
+$('speed').innerHTML = '<button id="pause"></button><div id="rates">' + SPEEDS.map(r => `<button data-r="${r}" aria-label="${r} 倍速">${r}x</button>`).join('') + '</div>';
+async function control(body) {
+  try { await call('speed', body); } catch (x) { toast(x.status ? x.message : '連線失敗，請再試一次'); }
+  await load(); schedule();
+}
+$('pause').onclick = () => control({ paused: !S.paused });
+$('rates').onclick = e => { if (e.target.dataset.r) control({ speed: +e.target.dataset.r, paused: false }); };
 $('tabs').onclick = e => { if (e.target.dataset.v) { tab = e.target.dataset.v; draw(); } };
 $('secs').innerHTML = ['全部', ...SECTORS].map(s => `<button data-x="${s}" aria-pressed="${s === sector}">${s}</button>`).join('');
 $('secs').onclick = e => { if (e.target.dataset.x) { sector = e.target.dataset.x; press($('secs'), 'x', sector); drawList(); } };
@@ -169,6 +178,13 @@ new ResizeObserver(() => { if (S && tab === 'market') drawChart(); }).observe($(
   s += `<path d="M${X - 24} 230V196H${X - 12}V166H${X + 12}V196H${X + 24}V230Z" fill="url(#t)"/><path d="M${X} 166V80" stroke="#fff3e6" stroke-width="6"/>`;
   $('sky').innerHTML = s;
 }
-load(); setInterval(() => { if (!document.hidden && (S || !$('nickform').hidden)) load(); }, 5000);
+// 速度越快更新越密；暫停時只偶爾更新排行榜，節省免費方案的請求額度
+let timer;
+function schedule() {
+  clearTimeout(timer);
+  const wait = !S ? 5000 : S.paused ? 20000 : S.speed >= 10 ? 2000 : S.speed >= 5 ? 3000 : 5000;
+  timer = setTimeout(async () => { if (!document.hidden && (S || !$('nickform').hidden)) await load(); schedule(); }, wait);
+}
+load().then(schedule);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S) load(); });
 }

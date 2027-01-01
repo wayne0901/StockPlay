@@ -54,6 +54,6 @@ async function main() {
       res.end(out.json);
     } catch { if (!res.headersSent) { res.statusCode = 400; res.end(); } }
   }).listen(PORT, () => console.log(`股市沙盒已啟動：http://localhost:${PORT}`));
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { backend.saveMarket(); db.close(); process.exit(0); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { backend.saveAll(); db.close(); process.exit(0); });
 }
 main();
