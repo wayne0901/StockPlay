@@ -106,7 +106,7 @@ function drawMarket() {
     <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
   drawChart(); drawOrder();
   $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
-  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・虛構消息</small></li>`).join('') || '<li class="none">目前沒有消息，稍後會陸續出現。</li>';
+  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・虛構消息</small></li>`).join('') || '<li class="none">每 45 秒會有一則新消息。</li>';
 }
 function table(heads, rows) {
   return `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${i ? heads[i] : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;

@@ -48,3 +48,13 @@ test('兩種排行榜：總資產與每日平均獲利', () => {
   assert.deepEqual(v.dailyBoard.map(r => [r.nick, r.value, r.rank]), [['慢', 10000, 1], ['快', 2000, 2], ['我', 0, 3]]);
   assert.equal(v.me.dailyRank, 3); assert.equal(v.me.rank, 4);
 });
+test('市場消息每 45 秒一則，與倍速無關，暫停時不出現', () => {
+  for (const speed of [1, 20]) {
+    const m = new Market(); let now = m.last; m.control({ speed });
+    const run = s => { for (let i = 0; i < s; i += 5) m.advance(now += 5000); };
+    run(40); assert.equal(m.news.length, 0); run(5); assert.equal(m.news.length, 1);
+    run(405); assert.equal(m.news.length, 10);
+    m.news.forEach((n, i) => { assert.ok(n.text.length > 5); if (i) { assert.equal(m.news[i - 1].at - n.at, 45000); assert.notEqual(m.news[i - 1].sector, n.sector); } });
+    m.control({ paused: true }); run(100); assert.equal(m.news.length, 10);
+  }
+});

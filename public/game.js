@@ -1,7 +1,7 @@
 // 遊戲引擎：市場模擬 + 下單規則。伺服器與試玩版共用，不含任何網路或儲存邏輯。
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
-  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3;
+  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
   const FEE = 0.001425, TAX = 0.003, LIMIT = 0.1;
 
   // [代號, 名稱, 類股, 證交所 2026/12/31 收盤價]；伺服器首次啟動時會改抓最新收盤價
@@ -23,14 +23,28 @@
   const SECTORS = [...new Set(STOCKS.map(s => s.sector))];
 
   // 只寫類股層級的虛構消息，不對真實公司編造新聞
-  const NEWS = {
-    半導體: ['先進製程需求升溫，半導體股受矚目', '晶片庫存偏高，半導體股面臨調節'],
-    電子: ['AI 伺服器拉貨轉強，電子股買氣回籠', '消費性電子買氣平淡，電子股觀望'],
-    電信: ['用戶升級方案增加，電信股獲青睞', '資費競爭加劇，電信股承壓'],
-    金融: ['市場預期利差擴大，金融股走揚', '債市波動加大，金融股賣壓浮現'],
-    航運: ['運價指數上揚，航運股走強', '運力過剩疑慮升高，航運股轉弱'],
-    傳產: ['基礎建設需求回升，傳產股回溫', '原物料成本上升，傳產股壓力增加'],
-    民生: ['連假消費熱絡，民生股走高', '內需成長放緩，民生股降溫']
+  const NEWS = { // 類股: [利多, 利空]
+    半導體: [
+      ['先進製程需求升溫，半導體股受矚目', '晶片報價止跌回升，半導體股買氣轉強', '車用晶片訂單增加，半導體股走高'],
+      ['晶片庫存偏高，半導體股面臨調節', '設備交期延長，半導體股承壓', '終端需求放緩，半導體股賣壓浮現']],
+    電子: [
+      ['AI 伺服器拉貨轉強，電子股買氣回籠', '換機潮題材發酵，電子股走揚', '零組件出貨暢旺，電子股獲青睞'],
+      ['消費性電子買氣平淡，電子股觀望', '匯率波動影響毛利，電子股轉弱', '客戶下修訂單預期，電子股承壓']],
+    電信: [
+      ['用戶升級方案增加，電信股獲青睞', '避險資金進駐，電信股走穩揚升', '企業專網需求成長，電信股走高'],
+      ['資費競爭加劇，電信股承壓', '基地台投資成本上升，電信股走弱', '資金轉向成長股，電信股降溫']],
+    金融: [
+      ['市場預期利差擴大，金融股走揚', '財富管理業務熱絡，金融股買氣升溫', '股利題材發酵，金融股獲青睞'],
+      ['債市波動加大，金融股賣壓浮現', '市場預期降息，金融股走弱', '避險成本上升，金融股承壓']],
+    航運: [
+      ['運價指數上揚，航運股走強', '旺季出貨潮來臨，航運股買氣升溫', '旅遊需求強勁，航運股走高'],
+      ['運力過剩疑慮升高，航運股轉弱', '油價走高推升成本，航運股承壓', '港口貨量下滑，航運股賣壓浮現']],
+    傳產: [
+      ['基礎建設需求回升，傳產股回溫', '原料報價調漲，傳產股走揚', '資金輪動低基期類股，傳產股受惠'],
+      ['原物料成本上升，傳產股壓力增加', '海外低價競爭加劇，傳產股走弱', '房市交易降溫，傳產股承壓']],
+    民生: [
+      ['連假消費熱絡，民生股走高', '展店效益顯現，民生股獲青睞', '資金尋求防禦標的，民生股走穩揚升'],
+      ['內需成長放緩，民生股降溫', '食材成本上漲，民生股承壓', '消費信心下滑，民生股走弱']]
   };
 
   const tickSize = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
@@ -41,7 +55,7 @@
 
   class Market {
     constructor(saved, bases) {
-      this.speed = 1; this.paused = false; this.carry = 0; this.last = Date.now();
+      this.speed = 1; this.paused = false; this.carry = 0; this.newsCarry = 0; this.last = Date.now();
       if (saved) { Object.assign(this, saved); return; }
       this.t = 0; this.news = []; this.push = []; this.q = {};
       for (const s of STOCKS) {
@@ -62,8 +76,20 @@
       const real = Math.min(Math.max(now - this.last, 0), MAX_GAP);
       this.last = now;
       if (this.paused) return;
+      // 消息依真實時間每 45 秒一則，不受倍速影響；暫停與離線不計
+      this.newsCarry += real;
+      if (this.newsCarry >= NEWS_MS) { this.newsCarry -= NEWS_MS; this.publish(now); }
       this.carry += real * this.speed;
       while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(now); }
+    }
+    publish(now) {
+      const pick = a => a[Math.floor(Math.random() * a.length)];
+      const sector = pick(SECTORS.filter(s => s !== this.news[0]?.sector)), up = Math.random() < 0.5;
+      // 消息不一定準：實際影響介於「小幅反向」到「完全反映」
+      const total = (up ? 1 : -1) * (0.015 + Math.random() * 0.025) * (Math.random() * 1.3 - 0.3);
+      this.push.push({ sector, d: total / 40, left: 40 });
+      this.news.unshift({ at: now, sector, up, text: pick(NEWS[sector][up ? 0 : 1]) });
+      this.news.length = Math.min(this.news.length, 12);
     }
     control({ speed, paused }) {
       if (speed !== undefined && !SPEEDS.includes(speed)) throw new GameError('沒有這個速度');
@@ -74,14 +100,6 @@
     tick(now) {
       const newDay = this.t % TICKS_PER_DAY === 0, newK = this.t % TICKS_PER_CANDLE === 0;
       this.t++;
-      if (Math.random() < 1 / 80) {
-        const sector = SECTORS[Math.floor(Math.random() * SECTORS.length)], up = Math.random() < 0.5;
-        // 消息不一定準：實際影響介於「小幅反向」到「完全反映」
-        const total = (up ? 1 : -1) * (0.015 + Math.random() * 0.025) * (Math.random() * 1.3 - 0.3);
-        this.push.push({ sector, d: total / 40, left: 40 });
-        this.news.unshift({ at: now, sector, up, text: NEWS[sector][up ? 0 : 1] });
-        this.news.length = Math.min(this.news.length, 12);
-      }
       const mkt = gauss() * 0.0006, sec = {};
       for (const s of SECTORS) sec[s] = gauss() * 0.0007;
       for (const n of this.push) { sec[n.sector] += n.d; n.left--; }
