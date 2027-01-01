@@ -1,14 +1,14 @@
 const { test } = require('node:test'), assert = require('node:assert');
-const { Market, Game, STOCKS, IDX, isFund, tickSize, START_CASH } = require('../public/game.js');
+const { Market, Game, STOCKS, IDX, SECTORS, NEWS, ALL, isFund, tickSize, START_CASH } = require('../public/game.js');
 const mk = () => { const g = new Game(), m = new Market(), u = g.addPlayer(1); g.setNick(u, '小明'); return { g, m, u }; };
 
-test('起始資金 100 萬，買賣費用正確', () => {
+test('起始資金 100 萬，買賣不收費用', () => {
   const { g, m, u } = mk(); assert.equal(u.cash, START_CASH);
   m.p[IDX.get('2330')] = 1000;
   g.order(u, m, { code: '2330', side: 'buy', qty: 100 }, 0);
-  assert.equal(u.cash, 1e6 - 100000 - 142);
+  assert.equal(u.cash, 1e6 - 100000);
   const t = g.order(u, m, { code: '2330', side: 'sell', qty: 100 }, 0);
-  assert.equal(u.cash, 1e6 - 142 - 142 - 300); assert.equal(t.pnl, -584); assert.deepEqual(u.pos, {});
+  assert.equal(u.cash, 1e6); assert.equal(t.pnl, 0); assert.deepEqual(u.pos, {});
 });
 test('拒絕不合法委託且不改變資產', () => {
   const { g, m, u } = mk(), before = JSON.stringify(u);
@@ -86,7 +86,7 @@ test('市場消息每 45 秒一則，與倍速無關，暫停時不出現', () =
     m.control({ paused: true }); run(100); assert.equal(m.news.length, 10);
   }
 });
-test('持股移出清單：以最後價格折現、不收費、只處理一次', () => {
+test('持股移出清單：以最後價格折現、只處理一次', () => {
   const g = new Game(), u = g.addPlayer(1); g.setNick(u, '持有者');
   const j = JSON.parse(JSON.stringify(new Market())); j.codes += ',9999';
   for (const a of [j.p, j.raw, j.prev, j.base, ...j.snaps.map(x => x.p)]) a.push(50);
@@ -95,4 +95,20 @@ test('持股移出清單：以最後價格折現、不收費、只處理一次',
   assert.equal(g.cashOut(u, m, 5), true); assert.equal(u.cash, 550000); assert.deepEqual(Object.keys(u.pos), ['2330']);
   assert.deepEqual([u.trades[0].side, u.trades[0].net, u.trades[0].pnl], ['out', 50000, 5000]);
   assert.equal(g.cashOut(u, m, 6), false); assert.equal(g.settle(u, m), 550000 + m.price('2330') * 10);
+});
+test('消息：內容不重複、對象都存在、每個產業都有利多與利空、一輪內不重複', () => {
+  assert.ok(NEWS.length > 200); assert.equal(new Set(NEWS.map(n => n.text)).size, NEWS.length);
+  const seen = new Set();
+  for (const n of NEWS) for (const [s, d] of n.hits) { assert.ok(s === ALL || SECTORS.includes(s), n.text + ' ' + s); seen.add(s + d); }
+  for (const s of [ALL, ...SECTORS.filter(s => s !== 'ETF')]) assert.ok(seen.has(s + 1) && seen.has(s + -1), s);
+  const m = new Market(), got = [];
+  for (let i = 0; i < NEWS.length; i++) { m.publish(i); got.push(m.news[0].text); }
+  assert.equal(new Set(got).size, NEWS.length); m.publish(0); assert.ok(m.news[0].text);
+});
+test('大盤消息影響全部股票，重算的 K 線仍與現價一致', () => {
+  const m = new Market(); let now = m.last; m.control({ speed: 5 });
+  for (let i = 0; i < 400; i++) { m.advance(now += 5000); if (i % 50 === 0) for (const c of ['2330', '0050', '5903']) assert.equal(m.detail(c).candles[89][3], m.price(c)); }
+  const a = new Market(JSON.parse(JSON.stringify(m))), b = new Market(JSON.parse(JSON.stringify(m)));
+  a.push.push({ sector: ALL, d: 0.0005, from: a.t, to: a.t + 40 }); for (let i = 0; i < 40; i++) { a.tick(); b.tick(); }
+  assert.ok(STOCKS.every((s, i) => a.raw[i] >= b.raw[i]));
 });

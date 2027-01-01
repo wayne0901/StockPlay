@@ -2,7 +2,7 @@
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
   const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
-  const FEE = 0.001425, TAX = 0.003, FUND_TAX = 0.001, LIMIT = 0.1;
+  const LIMIT = 0.1;
 
   // 知名上市公司與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
   const SRC = typeof module !== 'undefined' ? require('./stocks.js') : root.TG_STOCKS;
@@ -10,35 +10,9 @@
   const IDX = new Map(STOCKS.map((s, i) => [s.code, i])), BY = Object.fromEntries(STOCKS.map(s => [s.code, s]));
   const FUNDS = ['ETF', 'ETN', 'REITs'], CALM = [...FUNDS, '特別股'];
   const isFund = s => FUNDS.includes(s.sector);
-  const SECTORS = [...new Set(STOCKS.map(s => s.sector))], INDUSTRIES = SECTORS.filter(s => !CALM.includes(s));
+  const SECTORS = [...new Set(STOCKS.map(s => s.sector))];
 
-  // 只寫產業層級的虛構消息，不對真實公司編造新聞
-  const NEWS = { // 產業: [利多, 利空]；沒列出的產業用「通用」
-    通用: [
-      ['市場需求回溫，{s}股走強', '訂單能見度提升，{s}股獲青睞', '資金輪動進駐，{s}股走揚'],
-      ['終端需求轉弱，{s}股承壓', '成本壓力升高，{s}股走弱', '獲利了結賣壓出籠，{s}股降溫']],
-    半導體: [
-      ['先進製程需求升溫，半導體股受矚目', '晶片報價止跌回升，半導體股買氣轉強', '車用晶片訂單增加，半導體股走高'],
-      ['晶片庫存偏高，半導體股面臨調節', '設備交期延長，半導體股承壓', '終端需求放緩，半導體股賣壓浮現']],
-    電腦及週邊: [
-      ['AI 伺服器拉貨轉強，電腦及週邊股買氣回籠', '換機潮題材發酵，電腦及週邊股走揚', '零組件出貨暢旺，電腦及週邊股獲青睞'],
-      ['消費性電子買氣平淡，電腦及週邊股觀望', '匯率波動影響毛利，電腦及週邊股轉弱', '客戶下修訂單預期，電腦及週邊股承壓']],
-    通信網路: [
-      ['用戶升級方案增加，通信網路股獲青睞', '避險資金進駐，通信網路股走穩揚升', '企業專網需求成長，通信網路股走高'],
-      ['資費競爭加劇，通信網路股承壓', '基地台投資成本上升，通信網路股走弱', '資金轉向成長股，通信網路股降溫']],
-    金融保險: [
-      ['市場預期利差擴大，金融股走揚', '財富管理業務熱絡，金融股買氣升溫', '股利題材發酵，金融股獲青睞'],
-      ['債市波動加大，金融股賣壓浮現', '市場預期降息，金融股走弱', '避險成本上升，金融股承壓']],
-    航運: [
-      ['運價指數上揚，航運股走強', '旺季出貨潮來臨，航運股買氣升溫', '旅遊需求強勁，航運股走高'],
-      ['運力過剩疑慮升高，航運股轉弱', '油價走高推升成本，航運股承壓', '港口貨量下滑，航運股賣壓浮現']],
-    鋼鐵: [
-      ['基礎建設需求回升，鋼鐵股回溫', '原料報價調漲，鋼鐵股走揚', '資金輪動低基期類股，鋼鐵股受惠'],
-      ['原物料成本上升，鋼鐵股壓力增加', '海外低價競爭加劇，鋼鐵股走弱', '房市交易降溫，鋼鐵股承壓']],
-    食品: [
-      ['連假採購熱絡，食品股走高', '展店效益顯現，食品股獲青睞', '資金尋求防禦標的，食品股走穩揚升'],
-      ['內需成長放緩，食品股降溫', '食材成本上漲，食品股承壓', '消費信心下滑，食品股走弱']]
-  };
+  const NEWS = typeof module !== 'undefined' ? require('./news.js') : root.TG_NEWS;
 
   const tickSize = (p, fund) => fund ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
   const snap = (p, fund, f = Math.round) => { const t = tickSize(p, fund); return Math.max(0.01, +(f(+(p / t).toFixed(6)) * t).toFixed(2)); };
@@ -49,10 +23,8 @@
     const a = mix(seed[0] ^ mix(stream ^ mix(i + 0x5bd1))), b = mix(a ^ seed[1]);
     return Math.sqrt(-2 * Math.log((a + 1) / 4294967297)) * Math.cos(b / 4294967296 * 2 * Math.PI);
   }
-  const CODE_HASH = STOCKS.map(s => strHash(s.code)), SEC_HASH = SECTORS.map(s => strHash('類' + s)), MKT_HASH = strHash('大盤');
+  const CODE_HASH = STOCKS.map(s => strHash(s.code)), SEC_HASH = SECTORS.map(s => strHash('類' + s)), ALL = '大盤', MKT_HASH = strHash(ALL);
   const SEC_OF = STOCKS.map(s => SECTORS.indexOf(s.sector)), FUND = STOCKS.map(isFund), IS_CALM = STOCKS.map(s => CALM.includes(s.sector));
-  const SELL_TAX = i => FUND[i] ? FUND_TAX : TAX;
-  const fee = (amount, qty) => Math.max(qty < 1000 ? 1 : 20, Math.floor(amount * FEE));
   class GameError extends Error {}
 
   const HISTORY = CANDLES * TICKS_PER_CANDLE, SNAP_EVERY = 3 * TICKS_PER_DAY, SNAPS = HISTORY / SNAP_EVERY + 1;
@@ -61,7 +33,7 @@
   class Market {
     constructor(saved, bases) {
       this.speed = 1; this.paused = false; this.carry = 0; this.newsCarry = 0; this.last = Date.now();
-      this.t = this.t0 = 0; this.news = []; this.push = [];
+      this.t = this.t0 = 0; this.news = []; this.push = []; this.deck = [];
       this.seed = [0, 0].map(() => Math.floor(Math.random() * 4294967296));
       const start = STOCKS.map((s, i) => snap(bases?.[s.code] > 0 ? bases[s.code] : s.base, FUND[i]));
       this.base = Float64Array.from(start); this.p = Float64Array.from(start);
@@ -71,7 +43,7 @@
         for (const [c, i] of old) if (!IDX.has(c)) this.gone.set(c, saved.p[i]);
         // 依代號對回，日後清單增減也不會錯位；新上市的從起始價開始
         const fit = a => Float64Array.from(STOCKS, (s, i) => old.has(s.code) ? a[old.get(s.code)] : start[i]);
-        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'last', 't', 't0', 'news', 'push', 'seed']) this[k] = saved[k];
+        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'last', 't', 't0', 'news', 'push', 'seed', 'deck']) if (saved[k] !== undefined) this[k] = saved[k];
         for (const k of ['base', 'p', 'raw', 'prev']) this[k] = fit(saved[k]);
         this.snaps = saved.snaps.map(x => ({ t: x.t, p: fit(x.p) }));
       } else {
@@ -91,7 +63,7 @@
       const a = x => Array.from(x);
       return {
         v: 2, codes: STOCKS.map(s => s.code).join(), speed: this.speed, paused: this.paused, carry: this.carry, newsCarry: this.newsCarry, last: this.last,
-        t: this.t, t0: this.t0, news: this.news, push: this.push, seed: this.seed,
+        t: this.t, t0: this.t0, news: this.news, push: this.push, deck: this.deck, seed: this.seed,
         base: a(this.base), p: a(this.p), raw: a(this.raw), prev: a(this.prev), snaps: this.snaps.map(x => ({ t: x.t, p: a(x.p) }))
       };
     }
@@ -108,13 +80,18 @@
       while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(); }
     }
     publish(now) {
-      const pick = a => a[Math.floor(Math.random() * a.length)];
-      const sector = pick(INDUSTRIES.filter(s => s !== this.news[0]?.sector)), up = Math.random() < 0.5;
+      // 像洗牌一樣抽：全部出現過一輪才會重複，也避免連續兩則同一主題
+      this.deck = this.deck.filter(i => i < NEWS.length);
+      if (!this.deck.length) this.deck = NEWS.map((_, i) => i);
+      const topic = i => NEWS[i].hits.map(h => h[0]).join('、');
+      const fresh = this.deck.filter(i => topic(i) !== this.news[0]?.sector), from = fresh.length ? fresh : this.deck;
+      const id = from[Math.floor(Math.random() * from.length)], { text, hits } = NEWS[id];
+      this.deck = this.deck.filter(i => i !== id);
       // 消息不一定準：實際影響介於「小幅反向」到「完全反映」
-      const total = (up ? 1 : -1) * (0.015 + Math.random() * 0.025) * (Math.random() * 1.3 - 0.3);
+      const size = (0.015 + Math.random() * 0.025) * (Math.random() * 1.3 - 0.3);
       this.push = this.push.filter(n => n.to > this.t - HISTORY - SNAP_EVERY * 2); // 重算 K 線仍需要的才保留
-      this.push.push({ sector, d: total / 40, from: this.t, to: this.t + 40 });
-      this.news.unshift({ at: now, sector, up, text: pick((NEWS[sector] || NEWS.通用)[up ? 0 : 1]).replace('{s}', sector) });
+      for (const [sector, dir] of hits) this.push.push({ sector, d: dir * size * (sector === ALL ? 0.5 : 1) / 40, from: this.t, to: this.t + 40 });
+      this.news.unshift({ at: now, sector: topic(id), text });
       this.news.length = Math.min(this.news.length, 12);
     }
     control({ speed, paused }) {
@@ -123,10 +100,12 @@
       if (speed !== undefined) this.speed = speed;
       if (paused !== undefined) this.paused = paused;
     }
-    // 第 i 個時刻，大盤與某類股的共同漲跌
-    common(sec, i) {
-      let r = gaussAt(this.seed, SEC_HASH[sec], i) * 0.0007;
-      for (const n of this.push) if (i >= n.from && i < n.to && n.sector === SECTORS[sec]) r += n.d;
+    // 第 i 個時刻，某類股與大盤的共同漲跌
+    common(sec, i) { return gaussAt(this.seed, SEC_HASH[sec], i) * 0.0007 + this.pushed(SECTORS[sec], i); }
+    market(i) { return gaussAt(this.seed, MKT_HASH, i) * 0.0006 + this.pushed(ALL, i); }
+    pushed(sector, i) {
+      let r = 0;
+      for (const n of this.push) if (n.sector === sector && i >= n.from && i < n.to) r += n.d;
       return r;
     }
     drift(k, i, raw, mkt, sec) {
@@ -142,7 +121,7 @@
         }
         for (let k = 0; k < N; k++) { prev[k] = raw[k] = p[k]; this.setLimits(k); }
       }
-      const mkt = gaussAt(this.seed, MKT_HASH, i) * 0.0006, sec = SECTORS.map((_, s) => this.common(s, i));
+      const mkt = this.market(i), sec = SECTORS.map((_, s) => this.common(s, i));
       for (let k = 0; k < N; k++) {
         raw[k] = Math.min(hi[k], Math.max(lo[k], raw[k] * Math.exp(this.drift(k, i, raw[k], mkt, sec[SEC_OF[k]]))));
         p[k] = Math.min(hi[k], Math.max(lo[k], snap(raw[k], FUND[k])));
@@ -160,7 +139,7 @@
       for (let i = s.t; i < end; i++) {
         const day = i % TICKS_PER_DAY === 0;
         if (day) { raw = p; [hi, lo] = limits(p, fund); }
-        const mkt = gaussAt(this.seed, MKT_HASH, i) * 0.0006, sec = IS_CALM[k] ? 0 : this.common(SEC_OF[k], i);
+        const mkt = this.market(i), sec = IS_CALM[k] ? 0 : this.common(SEC_OF[k], i);
         raw = Math.min(hi, Math.max(lo, raw * Math.exp(this.drift(k, i, raw, mkt, sec))));
         p = Math.min(hi, Math.max(lo, snap(raw, fund)));
         if (day) o = h = l = p;
@@ -207,14 +186,14 @@
       for (const o of this.users.values()) if (o.nick && nickKey(o.nick) === nickKey(nick)) throw new GameError('這個暱稱已經有人使用');
       u.nick = nick;
     }
-    // 持股若已移出清單，以最後價格免費用折現。回傳是否有變動
+    // 持股若已移出清單，以最後價格折現。回傳是否有變動
     cashOut(u, m, now) {
       let changed = false;
       for (const code of Object.keys(u.pos)) {
         if (IDX.has(code)) continue;
         const { q, cost } = u.pos[code], price = m.gone.get(code) ?? cost / q, net = Math.round(price * q);
         u.cash += net; delete u.pos[code]; changed = true;
-        u.trades.unshift({ at: now, code, side: 'out', qty: q, price, fee: 0, tax: 0, net, pnl: net - cost });
+        u.trades.unshift({ at: now, code, side: 'out', qty: q, price, net, pnl: net - cost });
       }
       u.trades.length = Math.min(u.trades.length, 100);
       return changed;
@@ -230,21 +209,19 @@
       if (typeof code !== 'string' || !IDX.has(code)) throw new GameError('找不到這檔股票');
       if (side !== 'buy' && side !== 'sell') throw new GameError('委託方向錯誤');
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e8) throw new GameError('股數需為正整數');
-      const price = m.price(code), amount = Math.round(price * qty), f = fee(amount, qty);
+      const price = m.price(code), net = Math.round(price * qty);
       const pos = u.pos[code] || { q: 0, cost: 0 };
-      let tax = 0, net, pnl = null;
+      let pnl = null;
       if (side === 'buy') {
-        net = amount + f;
         if (net > u.cash) throw new GameError('現金不足');
         u.cash -= net; pos.q += qty; pos.cost += net; u.pos[code] = pos;
       } else {
         if (qty > pos.q) throw new GameError('持股不足');
-        tax = Math.floor(amount * SELL_TAX(IDX.get(code))); net = amount - f - tax;
         const cost = Math.round(pos.cost * qty / pos.q);
         pnl = net - cost; u.cash += net; pos.q -= qty; pos.cost -= cost;
         if (!pos.q) delete u.pos[code];
       }
-      const trade = { at: now, code, side, qty, price, fee: f, tax, net, pnl };
+      const trade = { at: now, code, side, qty, price, net, pnl };
       u.trades.unshift(trade); u.trades.length = Math.min(u.trades.length, 100);
       this.settle(u, m);
       return trade;
@@ -271,6 +248,6 @@
       };
     }
   }
-  const api = { START_CASH, TICK_MS, SPEEDS, MIN_DAYS, FEE, TAX, STOCKS, IDX, BY, SECTORS, VERSION, SELL_TAX, isFund, Market, Game, GameError, fee, snap, tickSize };
+  const api = { START_CASH, TICK_MS, SPEEDS, MIN_DAYS, STOCKS, IDX, BY, SECTORS, VERSION, NEWS, ALL, isFund, Market, Game, GameError, snap, tickSize };
   if (typeof module !== 'undefined') module.exports = api; else root.TG = api;
 })(globalThis);

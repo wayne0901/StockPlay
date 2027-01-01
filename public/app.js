@@ -1,5 +1,5 @@
 {
-const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, IDX, VERSION, SELL_TAX, fee } = TG;
+const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, IDX, VERSION } = TG;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
 const n0 = x => Math.round(x).toLocaleString('zh-TW');
@@ -46,8 +46,8 @@ async function load() {
 const quote = c => { const i = IDX.get(c); return [S.p[i], S.prev[i]]; };
 const shares = () => { const v = Number($('qty').value.replace(/,/g, '')); return Number.isInteger(v) && v > 0 ? v * unit : 0; };
 function maxBuy(p) {
-  let q = Math.floor(S.me.cash / (p * 1.001425));
-  while (q > 0 && Math.round(p * q) + fee(Math.round(p * q), q) > S.me.cash) q--;
+  let q = Math.floor(S.me.cash / p);
+  while (q > 0 && Math.round(p * q) > S.me.cash) q--;
   return q;
 }
 const boardRow = (r, full) => `<li class="${r.me ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.nick)}${r.me ? '（你）' : ''}</span><em>$${n0(r.value)}</em>${full ? `<em class="${cls(r.value - START_CASH)}">${pct(r.value / START_CASH - 1)}</em>` : ''}</li>`;
@@ -107,10 +107,9 @@ function drawChart() {
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
 }
 function drawOrder() {
-  const p = quote(code)[0], q = shares(), amt = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
-  const f = q ? fee(amt, q) : 0, net = buy ? amt + f : amt - f - Math.floor(amt * SELL_TAX(IDX.get(code)));
+  const p = quote(code)[0], q = shares(), net = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
   const bad = !q ? '請輸入數量（正整數）' : buy && net > S.me.cash ? `現金不足，最多可買 ${n0(maxBuy(p))} 股` : !buy && q > have ? `持股不足，目前持有 ${n0(have)} 股` : '';
-  $('est').textContent = bad || `${buy ? '預估支出' : '預估收入'} $${n0(net)}（含費用）`;
+  $('est').textContent = bad || `${buy ? '預估支出' : '預估收入'} $${n0(net)}`;
   $('send').disabled = !!bad; $('send').className = 'go' + (buy ? '' : ' sell');
   $('send').textContent = `${buy ? '買進' : '賣出'} ${BY[code].name}${q ? ` ${n0(q)} 股` : ''}`;
 }
@@ -121,7 +120,7 @@ function drawMarket() {
     <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
   drawChart(); drawOrder();
   $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
-  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・虛構消息</small></li>`).join('') || '<li class="none">每 45 秒會有一則新消息。</li>';
+  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・${esc(n.sector)}・虛構消息</small></li>`).join('') || '<li class="none">每 45 秒會有一則新消息。</li>';
 }
 function table(heads, rows) {
   return `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${i ? heads[i] : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -134,8 +133,8 @@ function drawMine() {
     const { q, cost } = S.me.pos[c], p = quote(c)[0], v = Math.round(p * q);
     return [`<b>${esc(BY[c].name)}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
   })) : '<p class="none">還沒有持股。到「市場」選一檔股票買進。</p>';
-  $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '手續費與稅', '淨額', '已實現損益'], S.me.trades.map(t =>
-    [when(t.at), esc(BY[t.code]?.name || t.code), { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
+  $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '金額', '已實現損益'], S.me.trades.map(t =>
+    [when(t.at), esc(BY[t.code]?.name || t.code), { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
   const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left / S.speed);
