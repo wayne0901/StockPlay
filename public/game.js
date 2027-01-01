@@ -4,7 +4,7 @@
   const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
   const FEE = 0.001425, TAX = 0.003, FUND_TAX = 0.001, LIMIT = 0.1;
 
-  // 全部上市證券，資料在 stocks.js（由 tools/update-stocks.js 產生）
+  // 熱門上市股票與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
   const SRC = typeof module !== 'undefined' ? require('./stocks.js') : root.TG_STOCKS;
   const STOCKS = SRC.list, N = STOCKS.length, VERSION = SRC.date + '/' + N;
   const IDX = new Map(STOCKS.map((s, i) => [s.code, i])), BY = Object.fromEntries(STOCKS.map(s => [s.code, s]));
@@ -65,8 +65,10 @@
       this.seed = [0, 0].map(() => Math.floor(Math.random() * 4294967296));
       const start = STOCKS.map((s, i) => snap(bases?.[s.code] > 0 ? bases[s.code] : s.base, FUND[i]));
       this.base = Float64Array.from(start); this.p = Float64Array.from(start);
+      this.gone = new Map(); // 已移出清單的股票與最後價格
       if (saved?.v === 2) {
         const old = new Map(saved.codes.split(',').map((c, i) => [c, i]));
+        for (const [c, i] of old) if (!IDX.has(c)) this.gone.set(c, saved.p[i]);
         // 依代號對回，日後清單增減也不會錯位；新上市的從起始價開始
         const fit = a => Float64Array.from(STOCKS, (s, i) => old.has(s.code) ? a[old.get(s.code)] : start[i]);
         for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'last', 't', 't0', 'news', 'push', 'seed']) this[k] = saved[k];
@@ -204,6 +206,18 @@
       if (!/^[\p{L}\p{N}_]{2,12}$/u.test(nick)) throw new GameError('暱稱需為 2 到 12 個中英文字、數字或底線');
       for (const o of this.users.values()) if (o.nick && nickKey(o.nick) === nickKey(nick)) throw new GameError('這個暱稱已經有人使用');
       u.nick = nick;
+    }
+    // 持股若已移出清單，以最後價格免費用折現。回傳是否有變動
+    cashOut(u, m, now) {
+      let changed = false;
+      for (const code of Object.keys(u.pos)) {
+        if (IDX.has(code)) continue;
+        const { q, cost } = u.pos[code], price = m.gone.get(code) ?? cost / q, net = Math.round(price * q);
+        u.cash += net; delete u.pos[code]; changed = true;
+        u.trades.unshift({ at: now, code, side: 'out', qty: q, price, fee: 0, tax: 0, net, pnl: net - cost });
+      }
+      u.trades.length = Math.min(u.trades.length, 100);
+      return changed;
     }
     settle(u, m) {
       let v = u.cash;

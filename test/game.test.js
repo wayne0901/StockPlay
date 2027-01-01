@@ -21,7 +21,7 @@ test('暱稱不可重複、不可更改', () => {
   const { g, u } = mk(), v = g.addPlayer(2);
   assert.throws(() => g.setNick(v, '小明')); assert.throws(() => g.setNick(v, '<b>x')); assert.throws(() => g.setNick(u, '小華'));
 });
-test('長時間模擬全部股票：漲跌幅 10% 內、符合升降單位、價格不失控', () => {
+test('長時間模擬：漲跌幅 10% 內、符合升降單位、價格不失控', () => {
   const m = new Market();
   for (let n = 0; n < 12000; n++) {
     m.tick();
@@ -34,17 +34,17 @@ test('長時間模擬全部股票：漲跌幅 10% 內、符合升降單位、價
   const r = STOCKS.map((s, i) => m.p[i] / m.base[i]).sort((a, b) => a - b);
   console.log('現價/起始價 範圍', r[0].toFixed(2), r.at(-1).toFixed(2)); assert.ok(r[0] > .2 && r.at(-1) < 4);
 });
-test('清單：全部上市股票，代號不重複，起始價有效', () => {
-  assert.ok(STOCKS.length > 1400); assert.equal(IDX.size, STOCKS.length);
+test('清單：熱門股與 ETF，代號不重複，起始價有效', () => {
+  assert.equal(STOCKS.length, 120); assert.equal(STOCKS.filter(isFund).length, 20); assert.equal(IDX.size, STOCKS.length);
   for (const s of STOCKS) assert.ok(s.name && s.sector && s.base > 0, s.code);
 });
 test('重算的 K 線：90 根、與現價一致、走過的不會改變、存檔還原後相同', () => {
   const m = new Market(); let now = m.last, before; m.control({ speed: 20 });
-  for (const s of ['2330', '0050', '2887Z1']) { const d = m.detail(s); assert.equal(d.candles.length, 90); assert.equal(d.candles[89][3], m.price(s)); }
+  for (const s of ['2330', '0050', '1101']) { const d = m.detail(s); assert.equal(d.candles.length, 90); assert.equal(d.candles[89][3], m.price(s)); }
   for (let n = 0; n < 300; n++) {
     const ticks = m.t; m.advance(now += 3000); assert.equal(m.t - ticks, 20);
     if (n % 9) { before = null; continue; }
-    const s = STOCKS[n * 4 % STOCKS.length].code; before = m.detail(s).candles;
+    const s = STOCKS[n * 7 % STOCKS.length].code; before = m.detail(s).candles;
     assert.equal(before.length, 90); assert.equal(before[89][3], m.price(s));
     m.advance(now += 3000); assert.deepEqual(m.detail(s).candles.slice(0, 89), before.slice(1));
   }
@@ -85,4 +85,14 @@ test('市場消息每 45 秒一則，與倍速無關，暫停時不出現', () =
     m.news.forEach((n, i) => { assert.ok(n.text.length > 5); if (i) { assert.equal(m.news[i - 1].at - n.at, 45000); assert.notEqual(m.news[i - 1].sector, n.sector); } });
     m.control({ paused: true }); run(100); assert.equal(m.news.length, 10);
   }
+});
+test('持股移出清單：以最後價格折現、不收費、只處理一次', () => {
+  const g = new Game(), u = g.addPlayer(1); g.setNick(u, '持有者');
+  const j = JSON.parse(JSON.stringify(new Market())); j.codes += ',9999';
+  for (const a of [j.p, j.raw, j.prev, j.base, ...j.snaps.map(x => x.p)]) a.push(50);
+  u.cash = 500000; u.pos = { 9999: { q: 1000, cost: 45000 }, 2330: { q: 10, cost: 21500 } };
+  const m = new Market(j);
+  assert.equal(g.cashOut(u, m, 5), true); assert.equal(u.cash, 550000); assert.deepEqual(Object.keys(u.pos), ['2330']);
+  assert.deepEqual([u.trades[0].side, u.trades[0].net, u.trades[0].pnl], ['out', 50000, 5000]);
+  assert.equal(g.cashOut(u, m, 6), false); assert.equal(g.settle(u, m), 550000 + m.price('2330') * 10);
 });

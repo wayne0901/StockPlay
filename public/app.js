@@ -135,7 +135,7 @@ function drawMine() {
     return [`<b>${esc(BY[c].name)}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
   })) : '<p class="none">還沒有持股。到「市場」選一檔股票買進。</p>';
   $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '手續費與稅', '淨額', '已實現損益'], S.me.trades.map(t =>
-    [when(t.at), esc(BY[t.code].name), t.side === 'buy' ? '買進' : '賣出', n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
+    [when(t.at), esc(BY[t.code]?.name || t.code), { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
   const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left / S.speed);

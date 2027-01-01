@@ -3,6 +3,7 @@
   const KEY = 'taigu-preview-v1';
   let d = null; try { d = JSON.parse(localStorage.getItem(KEY)); } catch {}
   let market = new TG.Market(d?.market); const game = new TG.Game(d ? [d.user] : []);
+  if (d) game.cashOut(d.user, market, Date.now());
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ market, user: me })); } catch {} };
   let me = d ? game.users.get(1) : game.addPlayer(1);
   setInterval(save, 15000);

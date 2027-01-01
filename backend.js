@@ -70,6 +70,7 @@ async function createBackend(q) {
       const [row] = q('SELECT v FROM markets WHERE user=?', u.id);
       e = { u, m: new Market(row && JSON.parse(row.v), prices.bases), savedAt: 0 };
       live.set(u.id, e);
+      if (game.cashOut(u, e.m, Date.now())) persist(e);
       for (const x of live.values()) if (Date.now() - x.m.last > IDLE_MS && x !== e) { persist(x); live.delete(x.u.id); }
     }
     e.m.advance(Date.now());
