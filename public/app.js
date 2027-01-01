@@ -169,6 +169,6 @@ new ResizeObserver(() => { if (S && tab === 'market') drawChart(); }).observe($(
   s += `<path d="M${X - 24} 230V196H${X - 12}V166H${X + 12}V196H${X + 24}V230Z" fill="url(#t)"/><path d="M${X} 166V80" stroke="#fff3e6" stroke-width="6"/>`;
   $('sky').innerHTML = s;
 }
-load(); setInterval(() => { if (!document.hidden && (S || !$('nickform').hidden)) load(); }, TG.TICK_MS);
+load(); setInterval(() => { if (!document.hidden && (S || !$('nickform').hidden)) load(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S) load(); });
 }

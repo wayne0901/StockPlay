@@ -12,7 +12,16 @@ npm start
 
 打開 http://localhost:3000 。測試用 `npm test`。
 
-## 部署到 Render
+## 免費部署到 Cloudflare
+
+1. 註冊 [Cloudflare](https://dash.cloudflare.com/sign-up) 免費帳號。
+2. 進入 Workers & Pages，選 Create application，再選匯入 Git repository，連結 GitHub 並選 `StockPlay`。
+3. 專案名稱填 `stock-sandbox`，部署指令維持 `npx wrangler deploy`，按下部署。
+4. 完成後會得到 `stock-sandbox.<你的名稱>.workers.dev` 網址，分享給朋友就能一起玩。
+
+帳號與資產存在 Cloudflare 的永久儲存空間，重新部署不會消失。免費方案每天 10 萬次請求，大約是所有玩家合計 130 小時的遊玩時間；超過後會暫停到台灣時間早上 8 點。
+
+## 部署到 Render（付費）
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wayne0901/StockPlay)
 
@@ -39,6 +48,8 @@ npm start
 ## 檔案
 
 - `public/game.js`：市場與下單規則、股票清單
-- `server.js`：登入、API、儲存
+- `backend.js`：登入、API、儲存
+- `worker.js`、`wrangler.jsonc`：Cloudflare 版
+- `server.js`：Node 版
 - `public/app.js`、`index.html`、`style.css`：畫面
 - `preview/`：單機試玩版
