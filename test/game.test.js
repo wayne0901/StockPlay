@@ -39,3 +39,12 @@ test('速度與暫停：倍速推進、暫停不動、離線不補跑', () => {
   m.control({ paused: false, speed: 1 }); now += 864e5; const t = m.t; m.advance(now); assert.equal(m.t - t, 5);
   for (const bad of [{ speed: 7 }, { speed: '2' }, { paused: 1 }]) assert.throws(() => m.control(bad));
 });
+test('兩種排行榜：總資產與每日平均獲利', () => {
+  const g = new Game(), add = (id, nick, worth, days) => Object.assign(g.addPlayer(id), { nick, worth, days });
+  add(1, '慢', 1030000, 3); add(2, '快', 1100000, 50); add(3, '新手', 1200000, 2.9); add(4, '舊資料', undefined, undefined);
+  const m = new Market(), me = add(5, '我', 1e6, 0); m.t = 800;
+  const v = g.view(me, m, '2330');
+  assert.deepEqual(v.board.map(r => r.nick), ['新手', '快', '慢', '舊資料', '我']);
+  assert.deepEqual(v.dailyBoard.map(r => [r.nick, r.value, r.rank]), [['慢', 10000, 1], ['快', 2000, 2], ['我', 0, 3]]);
+  assert.equal(v.me.dailyRank, 3); assert.equal(v.me.rank, 4);
+});

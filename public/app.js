@@ -1,5 +1,5 @@
 {
-const { STOCKS, BY, SECTORS, SPEEDS, START_CASH, TAX, fee } = TG;
+const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, TAX, fee } = TG;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
 const n0 = x => Math.round(x).toLocaleString('zh-TW');
@@ -17,7 +17,7 @@ async function http(path, body) {
 }
 const call = window.TG_LOCAL || http;
 
-let S = null, code = '2330', side = 'buy', unit = 1, sector = '全部', mode = 'login', tab = 'market', seq = 0, toastT;
+let S = null, code = '2330', side = 'buy', unit = 1, sector = '全部', mode = 'login', tab = 'market', boardKind = 'total', seq = 0, toastT;
 const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[key] === String(val)));
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
@@ -47,8 +47,17 @@ function maxBuy(p) {
   while (q > 0 && Math.round(p * q) + fee(Math.round(p * q), q) > S.me.cash) q--;
   return q;
 }
-const boardRow = (r, full) => `<li class="${r.me ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.nick)}${r.me ? '（你）' : ''}</span><em>$${n0(r.worth)}</em>${full ? `<em class="${cls(r.worth - START_CASH)}">${pct(r.worth / START_CASH - 1)}</em>` : ''}</li>`;
+const boardRow = (r, full) => `<li class="${r.me ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.nick)}${r.me ? '（你）' : ''}</span><em>$${n0(r.value)}</em>${full ? `<em class="${cls(r.value - START_CASH)}">${pct(r.value / START_CASH - 1)}</em>` : ''}</li>`;
 
+const dailyRow = r => `<li class="${r.me ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.nick)}${r.me ? '（你）' : ''}</span><em class="${cls(r.value)}">${sign(r.value)}${n0(r.value)}</em><em class="days">${n0(r.days)} 日</em></li>`;
+function drawRank() {
+  const d = boardKind === 'daily', m = S.me;
+  press($('boards'), 'b', boardKind);
+  $('count').textContent = d
+    ? `每日平均獲利（元）＝總損益 ÷ 玩過的交易日數。滿 ${MIN_DAYS} 個交易日才列入，` + (m.dailyRank ? `你目前第 ${m.dailyRank} 名，共 ${S.dailyPlayers} 人上榜。` : `你還差 ${(Math.ceil((MIN_DAYS - m.days) * 10) / 10).toFixed(1)} 個交易日。`)
+    : `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。每位玩家的市場走勢各自獨立。`;
+  $('board').innerHTML = (d ? S.dailyBoard.map(dailyRow) : S.board.map(r => boardRow(r, true))).join('') || `<li class="none"><span></span><span>還沒有玩家滿 ${MIN_DAYS} 個交易日</span></li>`;
+}
 function drawList() {
   const f = $('find').value.trim().toLowerCase();
   const list = STOCKS.filter(s => (sector === '全部' || s.sector === sector) && (s.code + s.name).toLowerCase().includes(f));
@@ -123,7 +132,7 @@ function draw() {
   document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== tab);
   $('tabs').querySelectorAll('button').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (tab === 'market') drawMarket(); else if (tab === 'mine') drawMine();
-  else { $('count').textContent = `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。每位玩家的市場走勢各自獨立。`; $('board').innerHTML = S.board.map(r => boardRow(r, true)).join(''); }
+  else drawRank();
 }
 function pick(c) { code = c; tab = 'market'; S.candles = []; $('chart').innerHTML = ''; draw(); load(); if (matchMedia('(max-width:760px)').matches) $('detail').scrollIntoView(); }
 
@@ -143,6 +152,7 @@ async function control(body) {
 }
 $('pause').onclick = () => control({ paused: !S.paused });
 $('rates').onclick = e => { if (e.target.dataset.r) control({ speed: +e.target.dataset.r, paused: false }); };
+$('boards').onclick = e => { if (e.target.dataset.b) { boardKind = e.target.dataset.b; drawRank(); } };
 $('tabs').onclick = e => { if (e.target.dataset.v) { tab = e.target.dataset.v; draw(); } };
 $('secs').innerHTML = ['全部', ...SECTORS].map(s => `<button data-x="${s}" aria-pressed="${s === sector}">${s}</button>`).join('');
 $('secs').onclick = e => { if (e.target.dataset.x) { sector = e.target.dataset.x; press($('secs'), 'x', sector); drawList(); } };

@@ -1,7 +1,7 @@
 // 遊戲引擎：市場模擬 + 下單規則。伺服器與試玩版共用，不含任何網路或儲存邏輯。
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
-  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000;
+  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3;
   const FEE = 0.001425, TAX = 0.003, LIMIT = 0.1;
 
   // [代號, 名稱, 類股, 證交所 2026/12/31 收盤價]；伺服器首次啟動時會改抓最新收盤價
@@ -121,6 +121,7 @@
     settle(u, m) {
       let v = u.cash;
       for (const c in u.pos) v += Math.round(u.pos[c].q * m.q[c].p);
+      u.days = m.t / TICKS_PER_DAY; // 玩過的交易日數，暫停與離線不計
       return u.worth = v;
     }
     order(u, m, { code, side, qty }, now) {
@@ -149,20 +150,26 @@
     }
     view(u, m, code) {
       this.settle(u, m);
-      const all = [...this.users.values()].filter(x => x.nick)
-        .map(x => ({ nick: x.nick, worth: x.worth ?? START_CASH, me: x === u })).sort((a, b) => b.worth - a.worth);
-      let rank = 0;
-      all.forEach((r, i) => { r.rank = i && r.worth === all[i - 1].worth ? all[i - 1].rank : i + 1; if (r.me) rank = r.rank; });
+      const all = [...this.users.values()].filter(x => x.nick);
+      // 依 value 由高到低排名，同分同名次
+      const rankBy = (list, value) => {
+        const rows = list.map(x => ({ nick: x.nick, me: x === u, days: Math.floor(x.days || 0), value: value(x) })).sort((p, q) => q.value - p.value);
+        rows.forEach((r, i) => { r.rank = i && r.value === rows[i - 1].value ? rows[i - 1].rank : i + 1; });
+        return rows;
+      };
+      const total = rankBy(all, x => x.worth ?? START_CASH);
+      const daily = rankBy(all.filter(x => x.days >= MIN_DAYS), x => Math.round((x.worth - START_CASH) / x.days));
+      const mine = rows => rows.find(r => r.me)?.rank || 0;
       return {
-        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, rank },
+        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
         speed: m.speed, paused: m.paused,
-        players: all.length, board: all.slice(0, 100), news: m.news,
+        players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news,
         left: (TICKS_PER_DAY - (m.t && (m.t - 1) % TICKS_PER_DAY + 1)) * TICK_MS / 1000,
         quotes: Object.fromEntries(Object.entries(m.q).map(([c, x]) => [c, [x.p, x.prev, x.o, x.h, x.l]])),
         candles: Object.hasOwn(BY, code) ? m.q[code].k : []
       };
     }
   }
-  const api = { START_CASH, TICK_MS, SPEEDS, FEE, TAX, STOCKS, BY, SECTORS, Market, Game, GameError, fee, snap, tickSize };
+  const api = { START_CASH, TICK_MS, SPEEDS, MIN_DAYS, FEE, TAX, STOCKS, BY, SECTORS, Market, Game, GameError, fee, snap, tickSize };
   if (typeof module !== 'undefined') module.exports = api; else root.TG = api;
 })(globalThis);
