@@ -18,10 +18,10 @@ input{width:100%;min-height:48px;padding:0 14px;border:1px solid var(--dim);bord
 h1{font-size:42px;line-height:1.1;font-weight:900}#card p{color:var(--dim);margin:8px 0 20px}#card form{display:grid;gap:16px}#card form p{margin:-8px 0 0}
 label{display:grid;gap:6px;font-weight:500}#card .err{color:var(--up);margin:14px 0 0;min-height:1.5em}
 
-header{background:var(--brand);color:#fff;padding:10px max(3vw,16px) 18px}
+header{background:var(--brand);color:#fff;padding:10px max(3vw,16px) 14px}
 .bar{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}.logo{font-size:22px;font-weight:900}
 nav{display:flex;gap:4px;margin-right:auto}nav button[aria-current]{background:#fff;color:#8d0b20;font-weight:700}#who{font-weight:700}#logout{border:1px solid #ffffff80}
-#sum{display:flex;flex-wrap:wrap;gap:10px 44px;margin-top:12px}#sum dt{font-size:14px;color:#ffdcdc}#sum dd{font-size:22px;font-weight:700;line-height:1.25}#sum div:first-child dd{font-size:34px;font-weight:900}
+#sum{display:flex;flex-wrap:wrap;gap:10px 44px;padding:14px max(3vw,16px);background:var(--soft);border-bottom:1px solid var(--line)}#sum dt{font-size:14px;color:var(--dim)}#sum dd{font-size:22px;font-weight:700;line-height:1.25}#sum div:first-child dd{font-size:34px;font-weight:900}
 #offline{background:#f4c04e;color:#2b1700;padding:8px max(3vw,16px)}
 .view{padding:22px max(3vw,16px);max-width:1500px;margin:auto}
 #market{display:grid;grid-template-columns:300px minmax(0,1fr) 280px;gap:28px;align-items:start}
