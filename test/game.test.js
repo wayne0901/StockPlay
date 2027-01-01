@@ -124,7 +124,7 @@ test('放在背景會補上整段時間與消息；關閉重開不補；暫停�
   const drain = p => { let n = 0; do { m.advance(now, p); n++; } while (m.owed > 0 && n < 1000); return n; };
   m.advance(now, A); let t = m.t; now += 36e5; drain(A);
   assert.equal(m.t - t, 1200); assert.equal(m.news.length, 12); assert.ok(m.news[0].at > now - 45000 && m.news[1].at === m.news[0].at - 45000);
-  t = m.t; now += 36e5; drain(B); assert.equal(m.t - t, 5);
+  t = m.t; now += 36e5; drain(B); assert.equal(m.t - t, 0);
   m.control({ speed: 20 }); t = m.t; now += 36e5; m.advance(now, B); assert.ok(m.owed > 0 && m.t - t < 3400);
   const r = new Market(JSON.parse(JSON.stringify(m))); assert.equal(r.owed, m.owed); assert.equal(r.page, B);
   m.control({ speed: 1 }); assert.ok(drain(B) > 1); assert.equal(m.t - t, 24000); assert.equal(m.detail('2330').candles[89][3], m.price('2330'));

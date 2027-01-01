@@ -9,17 +9,16 @@ const pct = x => sign(x) + (x * 100).toFixed(2) + '%';
 const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 // 正式版呼叫伺服器；試玩版由 preview.js 提供 window.TG_LOCAL
-// 這一頁的代號：重新整理或放在背景時不變，關閉網頁後失效，伺服器靠它分辨「在背景」與「已關閉」
-let page = '';
-function newPage() { page = Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8).padEnd(6, '0')).join(''); try { sessionStorage.setItem('page', page); } catch {} }
-try {
-  const left = Number(sessionStorage.getItem('left')); sessionStorage.removeItem('left');
-  if (!left || Date.now() - left < 30000) page = sessionStorage.getItem('page') || '';
-} catch {}
-if (!page) newPage();
-addEventListener('pagehide', e => { if (!e.persisted) try { sessionStorage.setItem('left', Date.now()); } catch {} });
+// 這一頁的代號，伺服器靠它分辨「放在背景」與「已關閉」。只放在記憶體：關閉網頁或瀏覽器後一定消失，
+// 不可存進 sessionStorage，手機瀏覽器關閉後重開會把它還原
+let page;
+const newPage = () => { page = Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8).padEnd(6, '0')).join(''); };
+newPage();
+try { sessionStorage.removeItem('page'); sessionStorage.removeItem('left'); } catch {}
+// 離開網站後按上一頁或還原分頁，也算重新開啟
+addEventListener('pageshow', e => { if (e.persisted) { newPage(); if (S) load(); } });
 async function http(path, body) {
-  const r = await fetch('/api/' + path + (path.includes('?') ? '&' : '?') + 'page=' + page, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const r = await fetch('/api/' + path + (path.includes('?') ? '&' : '?') + 'page=' + page, body ? { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json();
   if (!r.ok) throw Object.assign(new Error(d.error || '發生錯誤'), { status: r.status });
   return d;
@@ -220,5 +219,6 @@ function schedule() {
   timer = setTimeout(async () => { if (S || !$('nickform').hidden) await load(); schedule(); }, wait);
 }
 load().then(schedule);
-document.addEventListener('visibilitychange', () => { if (document.hidden) schedule(); else if (S) load().then(schedule); });
+// 切到背景或關閉的當下先存檔（不改變速度），重開時才不會倒退
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S) call('speed', {}).catch(() => {}); schedule(); } else if (S) load().then(schedule); });
 }

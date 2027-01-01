@@ -70,9 +70,9 @@
     }
     setLimits(i) { [this.hi[i], this.lo[i]] = limits(this.prev[i], FUND[i]); }
     // 依玩家選的速度推進。page 是網頁開啟期間不變的代號：同一頁回來，代表只是放在背景，補上整段時間；
-    // 換了一頁（關閉後重開）則超過 15 秒的空檔不計，市場等於停著
+    // 換了一頁（關閉後重開）則空檔完全不計，市場等於停著
     advance(now, page) {
-      const open = !!page && page === this.page, gap = Math.min(Math.max(now - this.last, 0), open ? MAX_AWAY : MAX_GAP);
+      const open = !!page && page === this.page, gap = Math.min(Math.max(now - this.last, 0), open ? MAX_AWAY : page ? 0 : MAX_GAP);
       if (page) { if (!open) this.owed = 0; this.page = page; }
       this.last = now;
       if (this.paused) return;
