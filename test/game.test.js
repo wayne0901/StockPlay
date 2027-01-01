@@ -35,7 +35,7 @@ test('長時間模擬：漲跌幅 10% 內、符合升降單位、價格不失控
   console.log('現價/起始價 範圍', r[0].toFixed(2), r.at(-1).toFixed(2)); assert.ok(r[0] > .2 && r.at(-1) < 4);
 });
 test('清單：知名公司與 ETF，代號不重複，起始價有效', () => {
-  assert.equal(STOCKS.length, 204); assert.equal(STOCKS.filter(isFund).length, 14); assert.equal(IDX.size, STOCKS.length);
+  assert.equal(STOCKS.length, 206); assert.equal(STOCKS.filter(isFund).length, 14); assert.equal(IDX.size, STOCKS.length);
   for (const s of STOCKS) assert.ok(s.name && s.sector && s.base > 0, s.code);
 });
 test('重算的 K 線：90 根、與現價一致、走過的不會改變、存檔還原後相同', () => {

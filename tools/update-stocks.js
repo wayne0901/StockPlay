@@ -10,7 +10,7 @@ const KNOWN = `
 台積電 聯發科 鴻海 台達電 聯電 日月光投控 廣達 緯創 華碩 宏碁 大立光 中華電 台灣大 遠傳
 富邦金 國泰金 中信金 兆豐金 玉山金 元大金 第一金 華南金 合庫金 台新新光金 永豐金 凱基金 彰銀 臺企銀 上海商銀 台中銀 遠東銀 王道銀行 中租-KY 裕融
 長榮 陽明 萬海 華航 長榮航 星宇航空 台灣虎航 台灣高鐵 裕民 慧洋-KY 嘉里大榮
-統一 統一超 味全 佳格 大成 卜蜂 聯華食 愛之味 泰山 黑松 天仁 宏亞 南僑 福壽 臺鹽 葡萄王
+統一 統一超 全家 寶雅 味全 佳格 大成 卜蜂 聯華食 愛之味 泰山 黑松 天仁 宏亞 南僑 福壽 臺鹽 葡萄王
 王品 八方雲集 美食-KY 晶華 國賓 六福 雄獅 遠百 三商 特力 全國電 燦坤 富邦媒 東森
 和泰車 裕隆 中華 裕日車 三陽工業 巨大 美利達 正新 建大 南港
 寶成 豐泰 儒鴻 聚陽 遠東新 麗嬰房 喬山 大魯閣
@@ -23,6 +23,15 @@ const KNOWN = `
 瑞昱 聯詠 南亞科 華邦電 旺宏 力積電 威盛 義隆 凌陽 矽統 京元電子 世芯-KY 創意 群創 友達 國巨* 欣興 南電 景碩 臻鼎-KY 華通 台光電 金像電 奇鋐 川湖 上銀 大聯大 文曄 聯強 精誠
 元大台灣50 元大高股息 富邦台50 國泰永續高股息 群益台灣精選高息 復華台灣科技優息 元大台灣價值高息 元大台灣高息低波 富邦科技 國泰台灣科技龍頭 國泰費城半導體 富邦NASDAQ 元大台灣50正2 元大台灣50反1
 `.trim().split(/\s+/);
+// 上櫃公司不在證交所資料中，收盤價改由 Yahoo 財經取得；名稱也要列在 KNOWN
+const OTC = [['5903', '全家', '貿易百貨'], ['5904', '寶雅', '貿易百貨']];
+async function otcClose(code) {
+  const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${code}.TWO?range=5d&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  if (!r.ok) throw new Error(code + ' HTTP ' + r.status);
+  const close = (await r.json()).chart.result[0].indicators.quote[0].close.filter(p => p > 0).at(-1);
+  if (!close) throw new Error(code + ' 沒有收盤價');
+  return +close.toFixed(2);
+}
 const get = async p => { const r = await fetch(API + p); if (!r.ok) throw new Error(p + ' HTTP ' + r.status); return r.json(); };
 (async () => {
   const [day, avg, co] = await Promise.all(['exchangeReport/STOCK_DAY_ALL', 'exchangeReport/STOCK_DAY_AVG_ALL', 'opendata/t187ap03_L'].map(get));
@@ -35,6 +44,7 @@ const get = async p => { const r = await fetch(API + p); if (!r.ok) throw new Er
     if (!(base > 0) || (!ind && !/^00/.test(code))) continue;
     all.push({ code, name: Name.trim(), sector: ind ? INDUSTRY[ind] || '其他' : 'ETF', base });
   }
+  for (const [code, name, sector] of OTC) all.push({ code, name, sector, base: await otcClose(code) });
   const byName = new Map(all.map(s => [s.name, s]));
   const list = [...new Set(KNOWN)].map(n => byName.get(n)).filter(Boolean), missing = KNOWN.filter(n => !byName.has(n));
   const d = day[0].Date, date = `${+d.slice(0, 3) + 1911}-${d.slice(3, 5)}-${d.slice(5)}`;
