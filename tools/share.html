@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8">
+<!-- 分享預覽圖原稿：以 1200×630 截圖存成 public/share.png。K 線為示意。 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<style>*{margin:0;box-sizing:border-box}body{width:1200px;height:630px;background:#b3122b;color:#fff;font-family:'Noto Sans TC',sans-serif;display:grid;grid-template-columns:540px 1fr;overflow:hidden}
+#t{padding:0 0 0 64px;align-self:center}h1{font-size:108px;font-weight:900;line-height:1.1}h2{font-size:42px;font-weight:700;margin-top:10px}p{font-size:32px;font-weight:500;line-height:1.5;margin-top:36px}
+svg{width:100%;height:630px;background:#fff8f7}</style>
+<div id="t"><h1>股市沙盒</h1><h2>台股模擬交易遊戲</h2><p>100 萬虛擬資金起步<br>和朋友比拼排行榜</p></div><svg viewBox="0 0 660 630"></svg>
+<script>
+const c=[[430,470],[465,445],[448,490],[490,505],[500,462],[465,420],[425,440],[436,385],[390,402],[405,350],[346,300],[305,335],[330,352],[348,290],[295,240],[245,262],[258,205],[210,150]]; // [開, 收]：螢幕 y 座標
+let h='';for(let y=105;y<630;y+=105)h+=`<path d="M0 ${y}H660" stroke="#ead9da" stroke-width="2"/>`;
+c.forEach(([o,e],i)=>{const x=34+i*34.8,k=e<o?'#c8102e':'#087a4b',a=Math.min(o,e),b=Math.max(o,e);h+=`<path d="M${x} ${a-14-i*7%19}V${b+12+i*5%17}" stroke="${k}" stroke-width="4"/><rect x="${x-11}" y="${a}" width="22" height="${b-a}" fill="${k}"/>`});
+document.querySelector('svg').innerHTML=h;</script></html>

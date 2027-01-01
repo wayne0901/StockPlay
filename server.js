@@ -17,9 +17,9 @@ const q = (sql, ...args) => {
   return stmts.get(sql).all(...args);
 };
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 const FILES = new Map(fs.readdirSync(PUBLIC).filter(f => TYPES[path.extname(f)])
-  .map(f => ['/' + f, { body: fs.readFileSync(path.join(PUBLIC, f)), type: TYPES[path.extname(f)] + '; charset=utf-8' }]));
+  .map(f => ['/' + f, { body: fs.readFileSync(path.join(PUBLIC, f)), type: TYPES[path.extname(f)] + (f.endsWith('.png') ? '' : '; charset=utf-8') }]));
 FILES.set('/', FILES.get('/index.html'));
 // 與 Cloudflare 共用同一份安全標頭
 const SECURITY = fs.readFileSync(path.join(PUBLIC, '_headers'), 'utf8').split('\n').slice(1).filter(Boolean)
@@ -42,6 +42,11 @@ async function main() {
         const f = FILES.get(url.pathname);
         if (!f) { res.statusCode = 404; return res.end('404'); }
         res.setHeader('Content-Type', f.type); res.setHeader('Cache-Control', 'no-cache');
+        // 聊天軟體的預覽圖需要完整網址，依目前網域補上
+        if (f === FILES.get('/') && /^[\w.:-]+$/.test(h.host || '')) {
+          const origin = `${h['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${h.host}`;
+          return res.end(f.body.toString().replace('content="/share.png"', `content="${origin}/share.png"`));
+        }
         return res.end(f.body);
       }
       const out = await backend.handle({
