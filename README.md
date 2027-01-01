@@ -49,7 +49,7 @@ npm start
 ## 檔案
 
 - `public/game.js`：市場與下單規則
-- `public/stocks.js`：100 家熱門上市公司與 20 檔 ETF（證交所 2026/12/31，依成交金額與市值挑選），執行 `node tools/update-stocks.js` 可更新
+- `public/stocks.js`：190 家知名上市公司與 14 檔 ETF（證交所 2026/12/31，名單在 `tools/update-stocks.js`），執行 `node tools/update-stocks.js` 可更新
 - `backend.js`：登入、API、儲存
 - `worker.js`、`wrangler.jsonc`：Cloudflare 版
 - `server.js`：Node 版

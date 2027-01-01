@@ -4,7 +4,7 @@
   const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
   const FEE = 0.001425, TAX = 0.003, FUND_TAX = 0.001, LIMIT = 0.1;
 
-  // 熱門上市股票與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
+  // 知名上市公司與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
   const SRC = typeof module !== 'undefined' ? require('./stocks.js') : root.TG_STOCKS;
   const STOCKS = SRC.list, N = STOCKS.length, VERSION = SRC.date + '/' + N;
   const IDX = new Map(STOCKS.map((s, i) => [s.code, i])), BY = Object.fromEntries(STOCKS.map(s => [s.code, s]));
