@@ -156,7 +156,7 @@ async function main() {
       if (!res.headersSent) { res.statusCode = e instanceof GameError ? 400 : 500; res.end(JSON.stringify({ error: e instanceof GameError ? e.message : '伺服器發生錯誤' })); }
     }
   });
-  server.listen(PORT, () => console.log(`台股練功房已啟動：http://localhost:${PORT}`));
+  server.listen(PORT, () => console.log(`股市沙盒已啟動：http://localhost:${PORT}`));
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { saveMarket(); db.close(); process.exit(0); });
 }
 main();

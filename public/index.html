@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>台股練功房</title>
+<title>股市沙盒 Stock Sandbox</title>
 <meta name="claude:search" content="台股模擬交易遊戲。玩家以一百萬元虛擬資金買賣台灣上市公司股票，看 K 線、管理庫存並比較排行榜。紅色天空與 K 線組成的台北天際線。Taiwan stock market trading simulator, paper trading game in Traditional Chinese.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -9,7 +9,7 @@
 <main id="gate" hidden>
   <svg id="sky" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
   <section id="card">
-    <h1>台股練功房</h1>
+    <h1>股市沙盒<small lang="en">Stock Sandbox</small></h1>
     <p>100 萬虛擬資金，用台灣上市公司練習買賣。</p>
     <form id="auth">
       <div class="seg" id="mode"><button type="button" data-m="login" aria-pressed="true">登入</button><button type="button" data-m="register" aria-pressed="false">註冊</button></div>
@@ -29,7 +29,7 @@
 
 <div id="app" hidden>
   <header>
-    <div class="bar"><b class="logo">台股練功房</b>
+    <div class="bar"><b class="logo">股市沙盒</b>
       <nav id="tabs"><button data-v="market">市場</button><button data-v="mine">我的庫存</button><button data-v="rank">排行榜</button></nav>
       <span id="who"></span><button id="logout">登出</button></div>
     <dl id="sum"></dl>

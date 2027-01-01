@@ -45,3 +45,4 @@ nav{order:5;width:100%}nav button{flex:1}#who{margin-left:auto}#sum{display:grid
 #order{grid-template-columns:minmax(0,1fr)}
 #mine thead{display:none}#mine tr{display:grid;grid-template-columns:1fr 1fr;padding:12px 0;border-bottom:1px solid var(--line)}#mine td{border:0;padding:3px 0;text-align:left}#mine td:first-child{grid-column:1/-1}#mine td::before{content:attr(data-l) " ";color:var(--dim);font-size:14px}
 #rank .board li{font-size:16px;grid-template-columns:2em minmax(0,1fr) auto}#rank .board em:last-child{display:none}}
+h1 small{display:block;font-size:20px;font-weight:700;margin-top:6px}
