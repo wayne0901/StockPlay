@@ -2,6 +2,7 @@
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
   const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MIN_DAYS = 3, NEWS_MS = 45000;
+  const NEWS_ROUND = 2; // 加 1 就會清空所有玩家已顯示的消息（各清一次，不影響股價）
   const LIMIT = 0.1;
 
   // 知名上市公司與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
@@ -49,13 +50,13 @@
       } else {
         if (saved) { // 舊格式（32 檔）：保留現價、基準價與已玩的交易日數，從新的一個交易日接續
           for (const k of ['speed', 'paused', 'last', 'newsCarry']) if (saved[k] !== undefined) this[k] = saved[k];
-          this.news = saved.news || [];
           this.t = this.t0 = Math.ceil((saved.t || 0) / TICKS_PER_DAY) * TICKS_PER_DAY;
           for (const c in saved.q) if (IDX.has(c)) { const i = IDX.get(c); this.p[i] = saved.q[c].p; this.base[i] = saved.q[c].base; }
         }
         this.raw = this.p.slice(); this.prev = this.p.slice();
         this.snaps = [{ t: this.t, p: this.p.slice() }];
       }
+      if (saved && saved.newsRound !== NEWS_ROUND) this.news = [];
       this.hi = new Float64Array(N); this.lo = new Float64Array(N);
       for (let i = 0; i < N; i++) this.setLimits(i);
     }
@@ -63,7 +64,7 @@
       const a = x => Array.from(x);
       return {
         v: 2, codes: STOCKS.map(s => s.code).join(), speed: this.speed, paused: this.paused, carry: this.carry, newsCarry: this.newsCarry, last: this.last,
-        t: this.t, t0: this.t0, news: this.news, push: this.push, deck: this.deck, seed: this.seed,
+        t: this.t, t0: this.t0, news: this.news, newsRound: NEWS_ROUND, push: this.push, deck: this.deck, seed: this.seed,
         base: a(this.base), p: a(this.p), raw: a(this.raw), prev: a(this.prev), snaps: this.snaps.map(x => ({ t: x.t, p: a(x.p) }))
       };
     }

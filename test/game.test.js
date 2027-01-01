@@ -112,3 +112,10 @@ test('大盤消息影響全部股票，重算的 K 線仍與現價一致', () =>
   a.push.push({ sector: ALL, d: 0.0005, from: a.t, to: a.t + 40 }); for (let i = 0; i < 40; i++) { a.tick(); b.tick(); }
   assert.ok(STOCKS.every((s, i) => a.raw[i] >= b.raw[i]));
 });
+test('舊消息只清空一次，新消息存檔後保留，股價不受影響', () => {
+  const m = new Market(); m.publish(1); m.publish(2); m.tick();
+  const j = JSON.parse(JSON.stringify(m)); assert.equal(new Market(j).news.length, 2);
+  delete j.newsRound; const r = new Market(j);
+  assert.equal(r.news.length, 0); assert.deepEqual(r.p, m.p); assert.deepEqual(r.push, m.push);
+  r.publish(3); assert.equal(new Market(JSON.parse(JSON.stringify(r))).news.length, 1);
+});
