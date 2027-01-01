@@ -1,10 +1,10 @@
 const { test } = require('node:test'), assert = require('node:assert');
-const { Market, Game, STOCKS, tickSize, START_CASH } = require('../public/game.js');
+const { Market, Game, STOCKS, IDX, isFund, tickSize, START_CASH } = require('../public/game.js');
 const mk = () => { const g = new Game(), m = new Market(), u = g.addPlayer(1); g.setNick(u, '小明'); return { g, m, u }; };
 
 test('起始資金 100 萬，買賣費用正確', () => {
   const { g, m, u } = mk(); assert.equal(u.cash, START_CASH);
-  m.q['2330'].p = 1000;
+  m.p[IDX.get('2330')] = 1000;
   g.order(u, m, { code: '2330', side: 'buy', qty: 100 }, 0);
   assert.equal(u.cash, 1e6 - 100000 - 142);
   const t = g.order(u, m, { code: '2330', side: 'sell', qty: 100 }, 0);
@@ -21,21 +21,49 @@ test('暱稱不可重複、不可更改', () => {
   const { g, u } = mk(), v = g.addPlayer(2);
   assert.throws(() => g.setNick(v, '小明')); assert.throws(() => g.setNick(v, '<b>x')); assert.throws(() => g.setNick(u, '小華'));
 });
-test('長時間模擬：漲跌幅 10% 內、符合升降單位、價格不失控', () => {
+test('長時間模擬全部股票：漲跌幅 10% 內、符合升降單位、價格不失控', () => {
   const m = new Market();
-  for (let i = 0; i < 40000; i++) {
-    m.tick(0);
-    for (const s of STOCKS) { const x = m.q[s.code]; assert.ok(x.p <= x.prev * 1.1 + 1e-9 && x.p >= x.prev * .9 - 1e-9, s.code);
-      const r = x.p / tickSize(x.p); assert.ok(Math.abs(r - Math.round(r)) < 1e-6, s.code + ' ' + x.p); }
+  for (let n = 0; n < 12000; n++) {
+    m.tick();
+    if (n % 7) continue;
+    for (let i = 0; i < STOCKS.length; i++) {
+      const p = m.p[i], t = tickSize(p, isFund(STOCKS[i])), lim = Math.max(m.prev[i] * 0.1, 0) + 1e-9;
+      if (!(Math.abs(p - m.prev[i]) <= lim) || Math.abs(p / t - Math.round(p / t)) > 1e-6) assert.fail(STOCKS[i].code + ' ' + p + ' ' + m.prev[i]);
+    }
   }
-  const r = STOCKS.map(s => m.q[s.code].p / m.q[s.code].base).sort((a, b) => a - b);
+  const r = STOCKS.map((s, i) => m.p[i] / m.base[i]).sort((a, b) => a - b);
   console.log('現價/起始價 範圍', r[0].toFixed(2), r.at(-1).toFixed(2)); assert.ok(r[0] > .2 && r.at(-1) < 4);
+});
+test('清單：全部上市股票，代號不重複，起始價有效', () => {
+  assert.ok(STOCKS.length > 1400); assert.equal(IDX.size, STOCKS.length);
+  for (const s of STOCKS) assert.ok(s.name && s.sector && s.base > 0, s.code);
+});
+test('重算的 K 線：90 根、與現價一致、走過的不會改變、存檔還原後相同', () => {
+  const m = new Market(); let now = m.last, before; m.control({ speed: 20 });
+  for (const s of ['2330', '0050', '2887Z1']) { const d = m.detail(s); assert.equal(d.candles.length, 90); assert.equal(d.candles[89][3], m.price(s)); }
+  for (let n = 0; n < 300; n++) {
+    const ticks = m.t; m.advance(now += 3000); assert.equal(m.t - ticks, 20);
+    if (n % 9) { before = null; continue; }
+    const s = STOCKS[n * 4 % STOCKS.length].code; before = m.detail(s).candles;
+    assert.equal(before.length, 90); assert.equal(before[89][3], m.price(s));
+    m.advance(now += 3000); assert.deepEqual(m.detail(s).candles.slice(0, 89), before.slice(1));
+  }
+  const r = new Market(JSON.parse(JSON.stringify(m))); m.advance(now += 9000); r.advance(now);
+  assert.deepEqual(r.p, m.p); assert.deepEqual(r.detail('1101'), m.detail('1101'));
+});
+test('舊存檔（32 檔）轉換後保留價格與交易日數；清單增減不會錯位', () => {
+  const m = new Market({ t: 801, speed: 5, paused: true, last: 1, news: [], push: [], q: { 2330: { p: 2500, base: 2150 } } });
+  assert.equal(m.price('2330'), 2500); assert.equal(m.t, 1000); assert.equal(m.speed, 5); assert.equal(m.price('1101'), 24.25);
+  assert.equal(m.detail('2330').candles[89][3], 2500);
+  const j = JSON.parse(JSON.stringify(m)), codes = j.codes.split(','), k = codes.indexOf('2454');
+  codes.splice(k, 1); j.codes = codes.join(); for (const a of [j.p, j.raw, j.prev, j.base, ...j.snaps.map(x => x.p)]) a.splice(k, 1);
+  const r = new Market(j); assert.equal(r.price('2454'), 3740); assert.equal(r.price('2330'), 2500); assert.equal(r.price('2912'), m.price('2912'));
 });
 test('速度與暫停：倍速推進、暫停不動、離線不補跑', () => {
   const m = new Market(); let now = m.last;
   const run = () => { const t = m.t; now += 6000; m.advance(now); return m.t - t; };
   for (const speed of [1, 2, 3, 5, 10, 20]) { m.control({ speed }); assert.equal(run(), 2 * speed); }
-  m.control({ paused: true }); const p = JSON.stringify(m.q); assert.equal(run(), 0); assert.equal(JSON.stringify(m.q), p);
+  m.control({ paused: true }); const p = JSON.stringify(m.p); assert.equal(run(), 0); assert.equal(JSON.stringify(m.p), p);
   m.control({ paused: false, speed: 1 }); now += 864e5; const t = m.t; m.advance(now); assert.equal(m.t - t, 5);
   for (const bad of [{ speed: 7 }, { speed: '2' }, { paused: 1 }]) assert.throws(() => m.control(bad));
 });

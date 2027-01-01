@@ -57,7 +57,7 @@ async function createBackend(q) {
   // 舊版所有玩家共用一個市場：各複製一份，持股價格才不會跳動
   const legacy = getKv('market');
   if (legacy) {
-    const m = new Market({ ...legacy, last: Date.now() }), json = JSON.stringify(m);
+    const m = new Market({ ...legacy, last: Date.now() }, prices.bases), json = JSON.stringify(m);
     for (const u of game.users.values()) { putMarket(u.id, json); game.settle(u, m); save(u); }
     q("DELETE FROM kv WHERE k='market'");
   }

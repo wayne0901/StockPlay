@@ -1,5 +1,5 @@
 {
-const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, TAX, fee } = TG;
+const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, IDX, VERSION, SELL_TAX, fee } = TG;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
 const n0 = x => Math.round(x).toLocaleString('zh-TW');
@@ -17,7 +17,7 @@ async function http(path, body) {
 }
 const call = window.TG_LOCAL || http;
 
-let S = null, code = '2330', side = 'buy', unit = 1, sector = '全部', mode = 'login', tab = 'market', boardKind = 'total', seq = 0, toastT;
+let S = null, code = '2330', side = 'buy', unit = 1, sector = '', sort = '', shown = 60, order = null, mode = 'login', tab = 'market', boardKind = 'total', seq = 0, toastT;
 const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[key] === String(val)));
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
@@ -32,6 +32,8 @@ async function load() {
     if (my !== seq) return;
     $('offline').hidden = true;
     if (!d.me.nick) { if ($('nickform').hidden || $('gate').hidden) gate(true); return; }
+    // 股票清單更新後，舊頁面的順序會對不上
+    if (d.version !== VERSION) { toast('股票清單已更新，請重新整理頁面'); return; }
     S = d; $('gate').hidden = true; $('app').hidden = false; draw();
   } catch (e) {
     if (my !== seq) return;
@@ -41,6 +43,7 @@ async function load() {
   }
 }
 
+const quote = c => { const i = IDX.get(c); return [S.p[i], S.prev[i]]; };
 const shares = () => { const v = Number($('qty').value.replace(/,/g, '')); return Number.isInteger(v) && v > 0 ? v * unit : 0; };
 function maxBuy(p) {
   let q = Math.floor(S.me.cash / (p * 1.001425));
@@ -58,17 +61,29 @@ function drawRank() {
     : `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。每位玩家的市場走勢各自獨立。`;
   $('board').innerHTML = (d ? S.dailyBoard.map(dailyRow) : S.board.map(r => boardRow(r, true))).join('') || `<li class="none"><span></span><span>還沒有玩家滿 ${MIN_DAYS} 個交易日</span></li>`;
 }
-function drawList() {
+function listCodes() {
   const f = $('find').value.trim().toLowerCase();
-  const list = STOCKS.filter(s => (sector === '全部' || s.sector === sector) && (s.code + s.name).toLowerCase().includes(f));
-  const box = $('rows'), ids = list.map(s => s.code).join();
+  const list = STOCKS.filter(s => (!sector || (sector === '*' ? S.me.pos[s.code] : s.sector === sector)) && (s.code + s.name).toLowerCase().includes(f));
+  if (sort) {
+    const r = s => { const [p, prev] = quote(s.code); return (p / prev - 1) * (sort === 'up' ? -1 : 1); };
+    list.sort((a, b) => r(a) - r(b));
+  }
+  return list;
+}
+// reset：使用者改了條件，重新排序並回到頂端。平常每 10 秒才重排一次，避免按下時列表跳動
+function drawList(reset) {
+  if (reset) { shown = 60; $('rows').scrollTop = 0; }
+  if (reset || !order || sector === '*' || (sort && Date.now() - order.at > 10000)) order = { at: Date.now(), list: listCodes() };
+  const list = order.list.slice(0, shown), box = $('rows'), ids = list.map(s => s.code).join() + '/' + order.list.length;
+  $('found').textContent = `${n0(order.list.length)} 檔`;
   // 名單沒變時只更新數字，避免捲動位置與焦點跳動
   if (box.dataset.ids !== ids) {
     box.dataset.ids = ids;
-    box.innerHTML = list.map(s => `<button data-c="${s.code}"><span><b>${s.name}</b><small>${s.code}</small></span><span></span><span></span></button>`).join('') || '<p class="none">找不到符合的股票</p>';
+    box.innerHTML = (list.map(s => `<button data-c="${s.code}"><span><b>${esc(s.name)}</b><small>${s.code}・${s.sector}</small></span><span></span><span></span></button>`).join('') || `<p class="none">${sector === '*' ? '還沒有持股' : '找不到符合的股票'}</p>`)
+      + (order.list.length > shown ? '<button id="more">顯示更多</button>' : '');
   }
-  for (const b of box.querySelectorAll('button')) {
-    const [p, prev] = S.quotes[b.dataset.c], c = cls(p - prev);
+  for (const b of box.querySelectorAll('[data-c]')) {
+    const [p, prev] = quote(b.dataset.c), c = cls(p - prev);
     b.setAttribute('aria-pressed', b.dataset.c === code);
     b.children[1].textContent = px(p); b.children[2].textContent = pct(p / prev - 1);
     b.children[1].className = b.children[2].className = c;
@@ -87,13 +102,13 @@ function drawChart() {
     const x = (i + .5) * step, col = c > o ? 'var(--up)' : c < o ? 'var(--down)' : 'var(--dim)', w = Math.max(3, step * .66);
     s += `<line x1="${x}" x2="${x}" y1="${y(h)}" y2="${y(l)}" stroke="${col}"/><rect x="${x - w / 2}" width="${w}" y="${y(Math.max(o, c))}" height="${Math.max(1.5, Math.abs(y(o) - y(c)))}" fill="${col}"/>`;
   });
-  const p = S.quotes[code][0];
+  const p = quote(code)[0];
   s += `<line x1="0" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--ink)" stroke-dasharray="3 4"/><text x="0" y="${H - 4}">${show.length} 根 K 線前</text><text x="${W - R}" y="${H - 4}" text-anchor="end">現在</text>`;
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
 }
 function drawOrder() {
-  const p = S.quotes[code][0], q = shares(), amt = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
-  const f = q ? fee(amt, q) : 0, net = buy ? amt + f : amt - f - Math.floor(amt * TAX);
+  const p = quote(code)[0], q = shares(), amt = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
+  const f = q ? fee(amt, q) : 0, net = buy ? amt + f : amt - f - Math.floor(amt * SELL_TAX(IDX.get(code)));
   const bad = !q ? '請輸入數量（正整數）' : buy && net > S.me.cash ? `現金不足，最多可買 ${n0(maxBuy(p))} 股` : !buy && q > have ? `持股不足，目前持有 ${n0(have)} 股` : '';
   $('est').textContent = bad || `${buy ? '預估支出' : '預估收入'} $${n0(net)}（含費用）`;
   $('send').disabled = !!bad; $('send').className = 'go' + (buy ? '' : ' sell');
@@ -101,8 +116,8 @@ function drawOrder() {
 }
 function drawMarket() {
   drawList();
-  const [p, prev, o, h, l] = S.quotes[code], d = p - prev, s = BY[code], have = S.me.pos[code]?.q || 0;
-  $('quote').innerHTML = `<h2>${s.name} <small>${s.code}・${s.sector}</small></h2><strong class="${cls(d)}">${px(p)}</strong><b class="${cls(d)}">${sign(d)}${d.toFixed(2)}（${pct(d / prev)}）</b>
+  const [p, prev] = quote(code), [o, h, l] = S.code === code ? S.ohl : [p, p, p], d = p - prev, s = BY[code], have = S.me.pos[code]?.q || 0;
+  $('quote').innerHTML = `<h2>${esc(s.name)} <small>${s.code}・${s.sector}</small></h2><strong class="${cls(d)}">${px(p)}</strong><b class="${cls(d)}">${sign(d)}${d.toFixed(2)}（${pct(d / prev)}）</b>
     <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
   drawChart(); drawOrder();
   $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
@@ -116,11 +131,11 @@ function drawMine() {
   const ids = Object.keys(S.me.pos);
   // 正在使用表格內按鈕時不重畫，避免鍵盤焦點消失
   if (!$('pos').contains(document.activeElement)) $('pos').innerHTML = ids.length ? table(['股票', '股數', '成本均價', '現價', '市值', '未實現損益', ''], ids.map(c => {
-    const { q, cost } = S.me.pos[c], p = S.quotes[c][0], v = Math.round(p * q);
-    return [`<b>${BY[c].name}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
+    const { q, cost } = S.me.pos[c], p = quote(c)[0], v = Math.round(p * q);
+    return [`<b>${esc(BY[c].name)}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
   })) : '<p class="none">還沒有持股。到「市場」選一檔股票買進。</p>';
   $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '手續費與稅', '淨額', '已實現損益'], S.me.trades.map(t =>
-    [when(t.at), BY[t.code].name, t.side === 'buy' ? '買進' : '賣出', n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
+    [when(t.at), esc(BY[t.code].name), t.side === 'buy' ? '買進' : '賣出', n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
   const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left / S.speed);
@@ -154,16 +169,17 @@ $('pause').onclick = () => control({ paused: !S.paused });
 $('rates').onclick = e => { if (e.target.dataset.r) control({ speed: +e.target.dataset.r, paused: false }); };
 $('boards').onclick = e => { if (e.target.dataset.b) { boardKind = e.target.dataset.b; drawRank(); } };
 $('tabs').onclick = e => { if (e.target.dataset.v) { tab = e.target.dataset.v; draw(); } };
-$('secs').innerHTML = ['全部', ...SECTORS].map(s => `<button data-x="${s}" aria-pressed="${s === sector}">${s}</button>`).join('');
-$('secs').onclick = e => { if (e.target.dataset.x) { sector = e.target.dataset.x; press($('secs'), 'x', sector); drawList(); } };
-$('find').oninput = drawList;
-$('rows').onclick = $('pos').onclick = e => { const b = e.target.closest('[data-c]'); if (b) pick(b.dataset.c); };
+$('sec').innerHTML = '<option value="">全部類別</option><option value="*">我的持股</option>' + SECTORS.map(x => `<option>${x}</option>`).join('');
+$('sec').onchange = e => { sector = e.target.value; drawList(true); };
+$('sort').onchange = e => { sort = e.target.value; drawList(true); };
+$('find').oninput = () => drawList(true);
+$('rows').onclick = $('pos').onclick = e => { if (e.target.id === 'more') { shown += 60; drawList(); return; } const b = e.target.closest('[data-c]'); if (b) pick(b.dataset.c); };
 $('side').onclick = e => { if (e.target.dataset.s) { side = e.target.dataset.s; press($('side'), 's', side); drawOrder(); } };
 $('unit').onclick = e => { if (e.target.dataset.u) { unit = +e.target.dataset.u; press($('unit'), 'u', unit); drawOrder(); } };
 $('qty').oninput = drawOrder;
 $('quick').onclick = e => {
   if (!e.target.dataset.p) return;
-  const q = Math.floor((side === 'buy' ? maxBuy(S.quotes[code][0]) : S.me.pos[code]?.q || 0) * e.target.dataset.p);
+  const q = Math.floor((side === 'buy' ? maxBuy(quote(code)[0]) : S.me.pos[code]?.q || 0) * e.target.dataset.p);
   unit = 1; press($('unit'), 'u', 1); $('qty').value = q; drawOrder();
 };
 let sending = false;
