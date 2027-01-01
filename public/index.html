@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台股練功房</title>
+<meta name="claude:search" content="台股模擬交易遊戲。玩家以一百萬元虛擬資金買賣台灣上市公司股票，看 K 線、管理庫存並比較排行榜。紅色天空與 K 線組成的台北天際線。Taiwan stock market trading simulator, paper trading game in Traditional Chinese.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<main id="gate" hidden>
+  <svg id="sky" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+  <section id="card">
+    <h1>台股練功房</h1>
+    <p>100 萬虛擬資金，用台灣上市公司練習買賣。</p>
+    <form id="auth">
+      <div class="seg" id="mode"><button type="button" data-m="login" aria-pressed="true">登入</button><button type="button" data-m="register" aria-pressed="false">註冊</button></div>
+      <label>帳號<input id="account" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="4" maxlength="60"></label>
+      <label>密碼<input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+      <button class="go" id="authgo">登入</button>
+    </form>
+    <form id="nickform" hidden>
+      <h2>第一次登入，取個暱稱</h2>
+      <p>排行榜會顯示這個名字，設定後不能更改。</p>
+      <label>暱稱<input id="nick" required minlength="2" maxlength="12" autocomplete="off"></label>
+      <button class="go">開始交易</button>
+    </form>
+    <p class="err" id="gateerr" role="alert"></p>
+  </section>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <div class="bar"><b class="logo">台股練功房</b>
+      <nav id="tabs"><button data-v="market">市場</button><button data-v="mine">我的庫存</button><button data-v="rank">排行榜</button></nav>
+      <span id="who"></span><button id="logout">登出</button></div>
+    <dl id="sum"></dl>
+  </header>
+  <p id="offline" hidden role="status">連線中斷，正在重新連線。</p>
+  <div class="view" id="market">
+    <section id="list"><input id="find" type="search" placeholder="搜尋代號或名稱" aria-label="搜尋股票"><div id="secs"></div><div id="rows"></div></section>
+    <section id="detail">
+      <div id="quote"></div>
+      <div id="chart" role="img" aria-label="K 線圖"></div>
+      <form id="order">
+        <div class="seg" id="side"><button type="button" data-s="buy" aria-pressed="true">買進</button><button type="button" data-s="sell" aria-pressed="false">賣出</button></div>
+        <div class="qty"><input id="qty" inputmode="numeric" aria-label="數量" value="1"><div class="seg" id="unit"><button type="button" data-u="1" aria-pressed="true">股</button><button type="button" data-u="1000" aria-pressed="false">張</button></div></div>
+        <div class="quick" id="quick"><button type="button" data-p=".25">25%</button><button type="button" data-p=".5">50%</button><button type="button" data-p="1">全部</button></div>
+        <p id="est"></p><button class="go" id="send"></button>
+      </form>
+    </section>
+    <aside><section><h2>排行榜前五名</h2><ol id="mini" class="board"></ol></section>
+      <section><h2>市場消息</h2><ul id="news"></ul></section></aside>
+  </div>
+  <div class="view" id="mine" hidden><h2>我的庫存</h2><div id="pos"></div><h2>交易紀錄</h2><div id="trades"></div></div>
+  <div class="view" id="rank" hidden><h2>排行榜</h2><p id="count"></p><ol id="board" class="board"></ol></div>
+  <footer>起始價取自證交所收盤價，之後由遊戲模擬，非真實行情；市場消息皆為虛構，與所列公司無關，不構成投資建議。24 小時開放，每 10 分鐘為一個交易日，漲跌幅上限 10%。手續費 0.1425%，賣出另收證交稅 0.3%。</footer>
+</div>
+<div id="toast" role="status"></div>
+<script src="game.js"></script><script src="app.js"></script>
+</body></html>

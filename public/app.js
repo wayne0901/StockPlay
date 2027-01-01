@@ -1,0 +1,174 @@
+{
+const { STOCKS, BY, SECTORS, START_CASH, TAX, fee } = TG;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
+const n0 = x => Math.round(x).toLocaleString('zh-TW');
+const px = p => p.toLocaleString('zh-TW', { minimumFractionDigits: p < 1000 ? 2 : 0, maximumFractionDigits: 2 });
+const sign = x => x > 0 ? '+' : '', cls = x => x > 0 ? 'up' : x < 0 ? 'down' : '';
+const pct = x => sign(x) + (x * 100).toFixed(2) + '%';
+const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+
+// 正式版呼叫伺服器；試玩版由 preview.js 提供 window.TG_LOCAL
+async function http(path, body) {
+  const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const d = await r.json();
+  if (!r.ok) throw Object.assign(new Error(d.error || '發生錯誤'), { status: r.status });
+  return d;
+}
+const call = window.TG_LOCAL || http;
+
+let S = null, code = '2330', side = 'buy', unit = 1, sector = '全部', mode = 'login', tab = 'market', seq = 0, toastT;
+const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[key] === String(val)));
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); }
+
+function gate(nick) {
+  S = null; $('app').hidden = true; $('gate').hidden = false;
+  $('auth').hidden = nick; $('nickform').hidden = !nick; $('gateerr').textContent = '';
+}
+async function load() {
+  const my = ++seq;
+  try {
+    const d = await call('state?code=' + code);
+    if (my !== seq) return;
+    $('offline').hidden = true;
+    if (!d.me.nick) { if ($('nickform').hidden || $('gate').hidden) gate(true); return; }
+    S = d; $('gate').hidden = true; $('app').hidden = false; draw();
+  } catch (e) {
+    if (my !== seq) return;
+    if (e.status === 401) { if ($('gate').hidden || $('auth').hidden) gate(false); }
+    else if (S) $('offline').hidden = false;
+    else { if ($('gate').hidden) gate(false); $('gateerr').textContent = '無法連線到伺服器，請稍後再試'; }
+  }
+}
+
+const shares = () => { const v = Number($('qty').value.replace(/,/g, '')); return Number.isInteger(v) && v > 0 ? v * unit : 0; };
+function maxBuy(p) {
+  let q = Math.floor(S.me.cash / (p * 1.001425));
+  while (q > 0 && Math.round(p * q) + fee(Math.round(p * q), q) > S.me.cash) q--;
+  return q;
+}
+const boardRow = (r, full) => `<li class="${r.me ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.nick)}${r.me ? '（你）' : ''}</span><em>$${n0(r.worth)}</em>${full ? `<em class="${cls(r.worth - START_CASH)}">${pct(r.worth / START_CASH - 1)}</em>` : ''}</li>`;
+
+function drawList() {
+  const f = $('find').value.trim().toLowerCase();
+  const list = STOCKS.filter(s => (sector === '全部' || s.sector === sector) && (s.code + s.name).toLowerCase().includes(f));
+  const box = $('rows'), ids = list.map(s => s.code).join();
+  // 名單沒變時只更新數字，避免捲動位置與焦點跳動
+  if (box.dataset.ids !== ids) {
+    box.dataset.ids = ids;
+    box.innerHTML = list.map(s => `<button data-c="${s.code}"><span><b>${s.name}</b><small>${s.code}</small></span><span></span><span></span></button>`).join('') || '<p class="none">找不到符合的股票</p>';
+  }
+  for (const b of box.querySelectorAll('button')) {
+    const [p, prev] = S.quotes[b.dataset.c], c = cls(p - prev);
+    b.setAttribute('aria-pressed', b.dataset.c === code);
+    b.children[1].textContent = px(p); b.children[2].textContent = pct(p / prev - 1);
+    b.children[1].className = b.children[2].className = c;
+  }
+}
+function drawChart() {
+  const box = $('chart'), W = box.clientWidth, H = box.clientHeight, k = S.candles;
+  if (!W || !k.length) return;
+  const show = k.slice(-Math.max(20, Math.floor((W - 60) / 9))), R = 58, step = (W - R) / show.length;
+  let hi = Math.max(...show.map(c => c[1])), lo = Math.min(...show.map(c => c[2]));
+  const pad = (hi - lo) * .06 || hi * .01; hi += pad; lo -= pad;
+  const y = v => 8 + (hi - v) / (hi - lo) * (H - 34);
+  let s = '';
+  for (let i = 0; i < 5; i++) { const v = lo + (hi - lo) * (i + .5) / 5; s += `<line x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W - R + 8}" y="${y(v) + 4}">${v >= 1000 ? n0(v) : v.toFixed(v < 100 ? 2 : 1)}</text>`; }
+  show.forEach(([o, h, l, c], i) => {
+    const x = (i + .5) * step, col = c > o ? 'var(--up)' : c < o ? 'var(--down)' : 'var(--dim)', w = Math.max(3, step * .66);
+    s += `<line x1="${x}" x2="${x}" y1="${y(h)}" y2="${y(l)}" stroke="${col}"/><rect x="${x - w / 2}" width="${w}" y="${y(Math.max(o, c))}" height="${Math.max(1.5, Math.abs(y(o) - y(c)))}" fill="${col}"/>`;
+  });
+  const p = S.quotes[code][0];
+  s += `<line x1="0" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--ink)" stroke-dasharray="3 4"/><text x="0" y="${H - 4}">${show.length} 分鐘前</text><text x="${W - R}" y="${H - 4}" text-anchor="end">現在</text>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+function drawOrder() {
+  const p = S.quotes[code][0], q = shares(), amt = Math.round(p * q), have = S.me.pos[code]?.q || 0, buy = side === 'buy';
+  const f = q ? fee(amt, q) : 0, net = buy ? amt + f : amt - f - Math.floor(amt * TAX);
+  const bad = !q ? '請輸入數量（正整數）' : buy && net > S.me.cash ? `現金不足，最多可買 ${n0(maxBuy(p))} 股` : !buy && q > have ? `持股不足，目前持有 ${n0(have)} 股` : '';
+  $('est').textContent = bad || `${buy ? '預估支出' : '預估收入'} $${n0(net)}（含費用）`;
+  $('send').disabled = !!bad; $('send').className = 'go' + (buy ? '' : ' sell');
+  $('send').textContent = `${buy ? '買進' : '賣出'} ${BY[code].name}${q ? ` ${n0(q)} 股` : ''}`;
+}
+function drawMarket() {
+  drawList();
+  const [p, prev, o, h, l] = S.quotes[code], d = p - prev, s = BY[code], have = S.me.pos[code]?.q || 0;
+  $('quote').innerHTML = `<h2>${s.name} <small>${s.code}・${s.sector}</small></h2><strong class="${cls(d)}">${px(p)}</strong><b class="${cls(d)}">${sign(d)}${d.toFixed(2)}（${pct(d / prev)}）</b>
+    <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
+  drawChart(); drawOrder();
+  $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
+  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・虛構消息</small></li>`).join('') || '<li class="none">目前沒有消息，稍後會陸續出現。</li>';
+}
+function table(heads, rows) {
+  return `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${i ? heads[i] : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+const gain = (x, more = '') => `<span class="${cls(x)}">${sign(x)}${n0(x)}${more}</span>`;
+function drawMine() {
+  const ids = Object.keys(S.me.pos);
+  // 正在使用表格內按鈕時不重畫，避免鍵盤焦點消失
+  if (!$('pos').contains(document.activeElement)) $('pos').innerHTML = ids.length ? table(['股票', '股數', '成本均價', '現價', '市值', '未實現損益', ''], ids.map(c => {
+    const { q, cost } = S.me.pos[c], p = S.quotes[c][0], v = Math.round(p * q);
+    return [`<b>${BY[c].name}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
+  })) : '<p class="none">還沒有持股。到「市場」選一檔股票買進。</p>';
+  $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '手續費與稅', '淨額', '已實現損益'], S.me.trades.map(t =>
+    [when(t.at), BY[t.code].name, t.side === 'buy' ? '買進' : '賣出', n0(t.qty), px(t.price), n0(t.fee + t.tax), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
+}
+function draw() {
+  const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left);
+  $('who').textContent = m.nick;
+  $('sum').innerHTML = [['總資產', '$' + n0(m.worth)], ['可用現金', '$' + n0(m.cash)], ['總損益', `${sign(d)}${n0(d)}（${pct(d / START_CASH)}）`], ['排名', `第 ${m.rank} 名，共 ${S.players} 人`], ['距離收盤', `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`]]
+    .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+  document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== tab);
+  $('tabs').querySelectorAll('button').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (tab === 'market') drawMarket(); else if (tab === 'mine') drawMine();
+  else { $('count').textContent = `依總資產（現金加持股市值）排序，共 ${S.players} 位玩家，顯示前 100 名。`; $('board').innerHTML = S.board.map(r => boardRow(r, true)).join(''); }
+}
+function pick(c) { code = c; tab = 'market'; S.candles = []; $('chart').innerHTML = ''; draw(); load(); if (matchMedia('(max-width:760px)').matches) $('detail').scrollIntoView(); }
+
+$('mode').onclick = e => { const m = e.target.dataset.m; if (!m) return; mode = m; press($('mode'), 'm', m); $('authgo').textContent = m === 'login' ? '登入' : '建立帳號'; $('password').autocomplete = m === 'login' ? 'current-password' : 'new-password'; $('gateerr').textContent = ''; };
+async function submit(e, path, body) {
+  e.preventDefault(); const b = e.target.querySelector('.go'); b.disabled = true; $('gateerr').textContent = '';
+  try { await call(path, body); $('password').value = ''; await load(); } catch (x) { $('gateerr').textContent = x.status ? x.message : '無法連線到伺服器，請稍後再試'; }
+  b.disabled = false;
+}
+$('auth').onsubmit = e => submit(e, mode, { account: $('account').value, password: $('password').value });
+$('nickform').onsubmit = e => submit(e, 'nick', { nick: $('nick').value });
+$('logout').onclick = async () => { try { await call('logout', {}); seq++; $('nick').value = ''; tab = 'market'; gate(!!window.TG_LOCAL); } catch { toast('登出失敗，請再試一次'); } };
+$('tabs').onclick = e => { if (e.target.dataset.v) { tab = e.target.dataset.v; draw(); } };
+$('secs').innerHTML = ['全部', ...SECTORS].map(s => `<button data-x="${s}" aria-pressed="${s === sector}">${s}</button>`).join('');
+$('secs').onclick = e => { if (e.target.dataset.x) { sector = e.target.dataset.x; press($('secs'), 'x', sector); drawList(); } };
+$('find').oninput = drawList;
+$('rows').onclick = $('pos').onclick = e => { const b = e.target.closest('[data-c]'); if (b) pick(b.dataset.c); };
+$('side').onclick = e => { if (e.target.dataset.s) { side = e.target.dataset.s; press($('side'), 's', side); drawOrder(); } };
+$('unit').onclick = e => { if (e.target.dataset.u) { unit = +e.target.dataset.u; press($('unit'), 'u', unit); drawOrder(); } };
+$('qty').oninput = drawOrder;
+$('quick').onclick = e => {
+  if (!e.target.dataset.p) return;
+  const q = Math.floor((side === 'buy' ? maxBuy(S.quotes[code][0]) : S.me.pos[code]?.q || 0) * e.target.dataset.p);
+  unit = 1; press($('unit'), 'u', 1); $('qty').value = q; drawOrder();
+};
+let sending = false;
+$('order').onsubmit = async e => {
+  e.preventDefault(); if (sending || $('send').disabled) return; sending = true;
+  try {
+    const t = await call('order', { code, side, qty: shares() });
+    toast(`已${t.side === 'buy' ? '買進' : '賣出'} ${BY[t.code].name} ${n0(t.qty)} 股，成交價 ${px(t.price)}`);
+  } catch (x) { toast(x.status ? x.message : '連線失敗，請到交易紀錄確認是否成交'); }
+  sending = false; load();
+};
+new ResizeObserver(() => { if (S && tab === 'market') drawChart(); }).observe($('chart'));
+
+// 登入畫面：K 線組成的台北天際線
+{
+  let s = '<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#a80f2a"/><stop offset="1" stop-color="#f58a5b"/></linearGradient><linearGradient id="t" x2="1"><stop offset=".5" stop-color="#fff3e6"/><stop offset=".5" stop-color="#f3c9b4"/></linearGradient></defs><rect width="1200" height="800" fill="url(#g)"/><circle cx="880" cy="330" r="190" fill="#ffc58a"/><path d="M0 620Q150 470 330 570T640 540T930 560T1200 490V800H0Z" fill="#d4493f"/><path d="M0 690Q220 570 470 660T900 630T1200 620V800H0Z" fill="#a82136"/>';
+  const hs = [150, 210, 120, 260, 190, 310, 170, 240, 130, 280, 200, 330, 180, 0, 0, 0, 290, 200, 340, 230, 380, 260];
+  hs.forEach((h, i) => { if (!h) return; const x = 10 + i * 54, up = i % 3 !== 1, y = 800 - h; s += `<path d="M${x + 19} ${y - 46}V${y}" stroke="${up ? '#7d0b20' : '#0c5a43'}" stroke-width="5"/><rect x="${x}" y="${y}" width="38" height="${h}" fill="${up ? '#7d0b20' : '#0c5a43'}"/><rect x="${x}" y="${y}" width="9" height="${h}" fill="${up ? '#c42a3d' : '#1f8a68'}"/>`; });
+  const X = 790;
+  s += `<path d="M${X - 62} 800L${X - 44} 590H${X + 44}L${X + 62} 800Z" fill="url(#t)"/>`;
+  for (let i = 0; i < 8; i++) { const y = 590 - i * 45; s += `<path d="M${X - 36} ${y}L${X - 52} ${y - 41}H${X + 52}L${X + 36} ${y}Z" fill="url(#t)"/><rect x="${X - 54}" y="${y - 45}" width="108" height="5" fill="#a82136"/>`; }
+  s += `<path d="M${X - 24} 230V196H${X - 12}V166H${X + 12}V196H${X + 24}V230Z" fill="url(#t)"/><path d="M${X} 166V80" stroke="#fff3e6" stroke-width="6"/>`;
+  $('sky').innerHTML = s;
+}
+load(); setInterval(() => { if (!document.hidden && (S || !$('nickform').hidden)) load(); }, TG.TICK_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S) load(); });
+}
