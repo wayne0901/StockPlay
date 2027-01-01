@@ -6,6 +6,7 @@ const { Market, Game, GameError, STOCKS, TICK_MS } = require('./public/game.js')
 const scrypt = promisify(crypto.scrypt);
 
 const PORT = process.env.PORT || 3000;
+const IP_HEADER = (process.env.CLIENT_IP_HEADER || '').toLowerCase();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'game.db'));
@@ -97,7 +98,8 @@ async function main() {
   const cookie = (req, v, age) => `sid=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}` +
     (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
   const tokenOf = req => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
-  const ipOf = req => (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+  // 部分主機（如 Render）會在 X-Forwarded-For 最後加上自己的位址，可用 CLIENT_IP_HEADER 指定真正來源
+  const ipOf = req => (IP_HEADER && req.headers[IP_HEADER]) || (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
   function startSession(req, res, id) {
     const t = crypto.randomBytes(32).toString('hex');
     sql.newS.run(sha(t), id, Date.now() + SESSION_MS);

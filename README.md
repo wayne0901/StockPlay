@@ -12,7 +12,17 @@ npm start
 
 打開 http://localhost:3000 。測試用 `npm test`。
 
-## 上線
+## 部署到 Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wayne0901/StockPlay)
+
+1. 按上面的按鈕，登入或註冊 Render。
+2. 確認頁面上的方案與費用（一個付費網站服務加 1 GB 磁碟），再按下部署。
+3. 完成後 Render 會給一個 `onrender.com` 網址，分享給朋友就能一起玩。
+
+設定寫在 `render.yaml`。之後推送到 `main` 會自動重新部署，帳號與資產保留在磁碟上。
+
+## 部署到其他主機
 
 任何能長時間執行 Node.js 或 Docker 的主機都可以，必要條件：
 
