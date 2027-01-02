@@ -76,13 +76,13 @@ test('兩種排行榜：總資產與每日平均獲利', () => {
   assert.deepEqual(v.dailyBoard.map(r => [r.nick, r.value, r.rank]), [['慢', 10000, 1], ['快', 2000, 2], ['我', 0, 3]]);
   assert.equal(v.me.dailyRank, 3); assert.equal(v.me.rank, 4);
 });
-test('市場消息每 45 秒一則，與倍速無關，暫停時不出現', () => {
+test('市場消息每 75 秒一則，與倍速無關，暫停時不出現', () => {
   for (const speed of [1, 20]) {
     const m = new Market(); let now = m.last; m.control({ speed });
     const run = s => { for (let i = 0; i < s; i += 5) m.advance(now += 5000); };
-    run(40); assert.equal(m.news.length, 0); run(5); assert.equal(m.news.length, 1);
-    run(405); assert.equal(m.news.length, 10);
-    m.news.forEach((n, i) => { assert.ok(n.text.length > 5); if (i) { assert.equal(m.news[i - 1].at - n.at, 45000); assert.notEqual(m.news[i - 1].sector, n.sector); } });
+    run(70); assert.equal(m.news.length, 0); run(5); assert.equal(m.news.length, 1);
+    run(675); assert.equal(m.news.length, 10);
+    m.news.forEach((n, i) => { assert.ok(n.text.length > 5); if (i) { assert.equal(m.news[i - 1].at - n.at, 75000); assert.notEqual(m.news[i - 1].sector, n.sector); } });
     m.control({ paused: true }); run(100); assert.equal(m.news.length, 10);
   }
 });
@@ -123,11 +123,29 @@ test('放在背景會補上整段時間與消息；關閉重開不補；暫停�
   const m = new Market(), A = 'pageaaaa', B = 'pagebbbb'; let now = m.last;
   const drain = p => { let n = 0; do { m.advance(now, p); n++; } while (m.owed > 0 && n < 1000); return n; };
   m.advance(now, A); let t = m.t; now += 36e5; drain(A);
-  assert.equal(m.t - t, 1200); assert.equal(m.news.length, 12); assert.ok(m.news[0].at > now - 45000 && m.news[1].at === m.news[0].at - 45000);
+  assert.equal(m.t - t, 1200); assert.equal(m.news.length, 12); assert.ok(m.news[0].at > now - 75000 && m.news[1].at === m.news[0].at - 75000);
   t = m.t; now += 36e5; drain(B); assert.equal(m.t - t, 0);
   m.control({ speed: 20 }); t = m.t; now += 36e5; m.advance(now, B); assert.ok(m.owed > 0 && m.t - t < 3400);
   const r = new Market(JSON.parse(JSON.stringify(m))); assert.equal(r.owed, m.owed); assert.equal(r.page, B);
   m.control({ speed: 1 }); assert.ok(drain(B) > 1); assert.equal(m.t - t, 24000); assert.equal(m.detail('2330').candles[89][3], m.price('2330'));
   m.control({ paused: true }); t = m.t; now += 36e5; drain(B); m.control({ paused: false }); drain(B); assert.equal(m.t, t);
   now += 30 * 864e5; drain(B); assert.equal(m.t - t, 28800);
+});
+test('消息只在影響期間顯示；換速度時總幅度不變、走過的 K 線不變', () => {
+  const { g, m, u } = mk(); let now = m.last; const shown = () => g.view(u, m, '2330').news.length;
+  m.control({ speed: 20 }); m.publish(now); assert.equal(shown(), 1); for (let i = 0; i < 300; i++) m.tick();
+  const code = '2330', before = m.detail(code).candles, sum = () => m.push.reduce((a, n) => a + n.d * (n.to - n.from), 0), total = sum();
+  m.control({ speed: 1 }); assert.ok(Math.abs(sum() - total) < 1e-12); assert.deepEqual(m.detail(code).candles, before);
+  for (let i = 0; i < 24; i++) m.tick(); assert.equal(shown(), 1); m.tick(); assert.equal(shown(), 0);
+  assert.equal(m.detail(code).candles[89][3], m.price(code));
+});
+test('每則消息都有內容；真實新聞有日期、來源與連結，且不會太久才出現', () => {
+  for (const n of NEWS) { assert.ok(n.desc.length >= 20, n.text); if (n.real) assert.ok(/^202\d\/\d+\/\d+$/.test(n.real.date) && n.real.source && n.real.url.startsWith('https://')); }
+  const m = new Market(); let c = 0; for (let i = 0; i < 60; i++) { m.publish(i); if (NEWS.find(n => n.text === m.news[0].text).real) c++; } assert.ok(c >= 3, String(c));
+});
+test('每則消息都畫得出插圖', () => {
+  global.window = {}; require('../public/art.js'); const art = window.TG_ART, [keys, sector, words] = art.keys;
+  for (const k of [...Object.values(sector), ...words.map(w => w[1])]) assert.ok(keys.includes(k), k);
+  for (const n of NEWS) assert.ok(!/undefined|NaN/.test(art(n)), n.text);
+  assert.ok(new Set(NEWS.map(n => art(n))).size > 250); delete global.window;
 });

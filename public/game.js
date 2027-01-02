@@ -1,7 +1,7 @@
 // 遊戲引擎：市場模擬 + 下單規則。伺服器與試玩版共用，不含任何網路或儲存邏輯。
 (function (root) {
   const START_CASH = 1000000, TICK_MS = 3000, TICKS_PER_CANDLE = 20, TICKS_PER_DAY = 200, CANDLES = 90;
-  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MAX_AWAY = 864e5, MAX_TICKS = 1500, MIN_DAYS = 3, NEWS_MS = 45000;
+  const SPEEDS = [1, 2, 3, 5, 10, 20], MAX_GAP = 15000, MAX_AWAY = 864e5, MAX_TICKS = 1500, MIN_DAYS = 3, NEWS_MS = 75000, EFFECT_TICKS = 40;
   const NEWS_ROUND = 2; // 加 1 就會清空所有玩家已顯示的消息（各清一次，不影響股價）
   const LIMIT = 0.1;
 
@@ -44,7 +44,7 @@
         for (const [c, i] of old) if (!IDX.has(c)) this.gone.set(c, saved.p[i]);
         // 依代號對回，日後清單增減也不會錯位；新上市的從起始價開始
         const fit = a => Float64Array.from(STOCKS, (s, i) => old.has(s.code) ? a[old.get(s.code)] : start[i]);
-        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'owed', 'page', 'last', 't', 't0', 'news', 'push', 'seed', 'deck']) if (saved[k] !== undefined) this[k] = saved[k];
+        for (const k of ['speed', 'paused', 'carry', 'newsCarry', 'owed', 'page', 'last', 't', 't0', 'news', 'push', 'seed', 'deck', 'deckOf']) if (saved[k] !== undefined) this[k] = saved[k];
         for (const k of ['base', 'p', 'raw', 'prev']) this[k] = fit(saved[k]);
         this.snaps = saved.snaps.map(x => ({ t: x.t, p: fit(x.p) }));
       } else {
@@ -64,7 +64,7 @@
       const a = x => Array.from(x);
       return {
         v: 2, codes: STOCKS.map(s => s.code).join(), speed: this.speed, paused: this.paused, carry: this.carry, newsCarry: this.newsCarry, owed: this.owed, page: this.page, last: this.last,
-        t: this.t, t0: this.t0, news: this.news, newsRound: NEWS_ROUND, push: this.push, deck: this.deck, seed: this.seed,
+        t: this.t, t0: this.t0, news: this.news, newsRound: NEWS_ROUND, push: this.push, deck: this.deck, deckOf: this.deckOf, seed: this.seed,
         base: a(this.base), p: a(this.p), raw: a(this.raw), prev: a(this.prev), snaps: this.snaps.map(x => ({ t: x.t, p: a(x.p) }))
       };
     }
@@ -79,7 +79,7 @@
       this.owed += gap;
       // 離開很久時分多次補完，避免一次佔用太久
       for (let budget = MAX_TICKS; this.owed > 0 && budget > 0;) {
-        // 消息依真實時間每 45 秒一則，不受倍速影響；暫停與離線不計
+        // 消息依真實時間每 75 秒一則，不受倍速影響；暫停與離線不計
         const step = Math.min(this.owed, NEWS_MS - this.newsCarry);
         this.owed -= step; this.newsCarry += step;
         if (this.newsCarry >= NEWS_MS) { this.newsCarry = 0; this.publish(now - this.owed); }
@@ -89,24 +89,36 @@
     }
     publish(now) {
       // 像洗牌一樣抽：全部出現過一輪才會重複，也避免連續兩則同一主題
-      this.deck = this.deck.filter(i => i < NEWS.length);
-      if (!this.deck.length) this.deck = NEWS.map((_, i) => i);
+      if (!this.deck.length || this.deckOf !== NEWS.length) { this.deck = NEWS.map((_, i) => i); this.deckOf = NEWS.length; } // 消息有增減就重新洗牌
       const topic = i => NEWS[i].hits.map(h => h[0]).join('、');
-      const fresh = this.deck.filter(i => topic(i) !== this.news[0]?.sector), from = fresh.length ? fresh : this.deck;
+      const fresh = this.deck.filter(i => topic(i) !== this.news[0]?.sector), pool = fresh.length ? fresh : this.deck;
+      // 真實新聞則數少，約每四則安排一則，不然很久才會遇到
+      const real = pool.filter(i => NEWS[i].real), from = real.length && Math.random() < 0.25 ? real : pool;
       const id = from[Math.floor(Math.random() * from.length)], { text, hits } = NEWS[id];
       this.deck = this.deck.filter(i => i !== id);
       // 消息不一定準：實際影響介於「小幅反向」到「完全反映」
       const size = (0.015 + Math.random() * 0.025) * (Math.random() * 1.3 - 0.3);
       this.push = this.push.filter(n => n.to > this.t - HISTORY - SNAP_EVERY * 2); // 重算 K 線仍需要的才保留
-      for (const [sector, dir] of hits) this.push.push({ sector, d: dir * size * (sector === ALL ? 0.5 : 1) / 40, from: this.t, to: this.t + 40 });
-      this.news.unshift({ at: now, sector: topic(id), text });
+      const len = EFFECT_TICKS * this.speed; // 影響約持續真實時間 2 分鐘，任何倍速都來得及看
+      for (const [sector, dir] of hits) this.push.push({ sector, d: dir * size * (sector === ALL ? 0.5 : 1) / len, from: this.t, to: this.t + len });
+      this.news.unshift({ at: now, sector: topic(id), text, to: this.t + len });
       this.news.length = Math.min(this.news.length, 12);
     }
     control({ speed, paused }) {
       if (speed !== undefined && !SPEEDS.includes(speed)) throw new GameError('沒有這個速度');
       if (paused !== undefined && typeof paused !== 'boolean') throw new GameError('資料格式錯誤');
-      if (speed !== undefined) { this.owed *= this.speed / speed; this.speed = speed; } // 還沒補完的行情維持原本的長度
+      if (speed !== undefined) { this.owed *= this.speed / speed; this.stretch(speed / this.speed); this.speed = speed; } // 還沒補完的行情維持原本的長度
       if (paused !== undefined) this.paused = paused;
+    }
+    // 換速度時，把還沒發揮完的影響改成新速度下相同的真實時間；總幅度不變，已走過的部分不動
+    stretch(k) {
+      if (k === 1) return;
+      const end = to => this.t + Math.max(1, Math.round((to - this.t) * k));
+      for (const n of [...this.push]) if (n.to > this.t) {
+        const to = end(n.to), d = n.d * (n.to - this.t) / (to - this.t);
+        if (n.from === this.t) { n.to = to; n.d = d; } else { n.to = this.t; this.push.push({ sector: n.sector, d, from: this.t, to }); }
+      }
+      for (const n of this.news) if (n.to > this.t) n.to = end(n.to);
     }
     // 第 i 個時刻，某類股與大盤的共同漲跌
     common(sec, i) { return gaussAt(this.seed, SEC_HASH[sec], i) * 0.0007 + this.pushed(SECTORS[sec], i); }
@@ -249,7 +261,7 @@
       return {
         me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
         speed: m.speed, paused: m.paused, behind: !m.paused && m.owed > 0,
-        players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news,
+        players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news.filter(n => n.to > m.t), // 只給還在影響股價的
         version: VERSION, p: Array.from(m.p), prev: Array.from(m.prev), // 依 STOCKS 順序
         ...(IDX.has(code) ? { code, ...m.detail(code) } : { candles: [] })
       };

@@ -1,5 +1,5 @@
 {
-const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, IDX, VERSION } = TG;
+const { STOCKS, BY, SECTORS, SPEEDS, MIN_DAYS, START_CASH, IDX, VERSION, NEWS } = TG;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
 const n0 = x => Math.round(x).toLocaleString('zh-TW');
@@ -30,7 +30,7 @@ const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.s
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
 function gate(nick) {
-  S = null; $('app').hidden = true; $('gate').hidden = false;
+  S = null; lastNews = null; hidePop(); $('story').close(); $('app').hidden = true; $('gate').hidden = false;
   $('auth').hidden = nick; $('nickform').hidden = !nick; $('gateerr').textContent = '';
 }
 async function load() {
@@ -42,7 +42,7 @@ async function load() {
     if (!d.me.nick) { if ($('nickform').hidden || $('gate').hidden) gate(true); return; }
     // 股票清單更新後，舊頁面的順序會對不上
     if (d.version !== VERSION) { toast('股票清單已更新，請重新整理頁面'); return; }
-    S = d; $('gate').hidden = true; $('app').hidden = false; draw();
+    S = d; $('gate').hidden = true; $('app').hidden = false; draw(); announce();
   } catch (e) {
     if (my !== seq) return;
     if (e.status === 401) { if ($('gate').hidden || $('auth').hidden) gate(false); }
@@ -121,6 +121,52 @@ function drawOrder() {
   $('send').disabled = !!bad; $('send').className = 'go' + (buy ? '' : ' sell');
   $('send').textContent = `${buy ? '買進' : '賣出'} ${BY[code].name}${q ? ` ${n0(q)} 股` : ''}`;
 }
+const story = text => NEWS.find(n => n.text === text) || { text, desc: '', hits: [[TG.ALL, 1]] };
+const kind = n => n.real ? '真實新聞' : '虛構消息';
+// 新消息：左下角通知加提示音。第一次載入時已經在的消息不通知
+let lastNews = null, popT, sound = true, audio;
+try { sound = localStorage.getItem('sound') !== 'off'; } catch {}
+function hidePop() { clearTimeout(popT); $('pop').hidden = true; }
+function announce() {
+  const n = S.news[0], at = n?.at || 0;
+  if (!$('pop').hidden && !S.news.some(x => x.text === $('pop').dataset.n)) hidePop();
+  if (S.behind) return;
+  if (lastNews === null) { lastNews = at; return; }
+  if (!n || at <= lastNews) return;
+  lastNews = at;
+  const s = story(n.text);
+  $('pop').dataset.n = n.text;
+  $('pop').innerHTML = `<button class="open" data-n="${esc(n.text)}">${TG_ART(s)}<span><small>市場消息・${kind(s)}</small><b>${esc(n.text)}</b></span></button><button class="x" aria-label="關閉通知">✕</button>`;
+  $('pop').hidden = false; clearTimeout(popT); popT = setTimeout(hidePop, 12000);
+  if (!document.hidden) ding();
+}
+// 瀏覽器規定要先點過頁面才能出聲
+function wake() { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch {} }
+for (const e of ['pointerup', 'keydown']) addEventListener(e, wake);
+function ding() {
+  if (!sound || audio?.state !== 'running') return;
+  const t = audio.currentTime;
+  for (const [f, v, len] of [[1568, .22, 1.3], [3136, .07, .7], [4704, .03, .35]]) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .005); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+  }
+}
+function drawSound() { $('sound').textContent = '提示音：' + (sound ? '開' : '關'); $('sound').setAttribute('aria-pressed', sound); }
+$('sound').onclick = () => { sound = !sound; try { localStorage.setItem('sound', sound ? 'on' : 'off'); } catch {} drawSound(); wake(); ding(); };
+drawSound();
+function openStory(text) {
+  const n = story(text); hidePop();
+  const side = d => n.hits.filter(h => h[1] === d).map(h => h[0]).join('、');
+  $('story').innerHTML = `<div class="pic">${TG_ART(n)}<button class="x" aria-label="關閉">✕</button></div><div class="body"><small class="tag">${kind(n)}${n.real ? '・' + n.real.date : ''}</small><h2 id="storytitle">${esc(n.text)}</h2><p>${esc(n.desc)}</p>
+    <dl>${side(1) ? `<div><dt>可能上漲</dt><dd class="up">${side(1)}</dd></div>` : ''}${side(-1) ? `<div><dt>可能下跌</dt><dd class="down">${side(-1)}</dd></div>` : ''}</dl>
+    <p class="note">${n.real ? `來源：<a href="${esc(n.real.url)}" target="_blank" rel="noopener noreferrer">${esc(n.real.source)}</a>。新聞內容為真，對遊戲股價的影響是模擬的。圖片為示意插圖。` : '這是虛構消息，實際影響不一定如預期。圖片為示意插圖。'}</p><button class="go" data-close>關閉</button></div>`;
+  if (!$('story').open) $('story').showModal();
+  $('story').scrollTop = 0;
+}
+$('pop').onclick = e => { if (e.target.closest('.x')) hidePop(); else if (e.target.closest('.open')) openStory($('pop').dataset.n); };
+$('news').onclick = e => { const b = e.target.closest('[data-n]'); if (b) openStory(b.dataset.n); };
+$('story').onclick = e => { if (e.target === $('story') || e.target.closest('.x,[data-close]')) $('story').close(); };
 function drawMarket() {
   drawList();
   const [p, prev] = quote(code), [o, h, l] = S.code === code ? S.ohl : [p, p, p], d = p - prev, s = BY[code], have = S.me.pos[code]?.q || 0;
@@ -128,7 +174,12 @@ function drawMarket() {
     <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
   drawChart(); drawOrder();
   $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
-  $('news').innerHTML = S.news.map(n => `<li>${esc(n.text)}<small>${when(n.at)}・${esc(n.sector)}・虛構消息</small></li>`).join('') || '<li class="none">每 45 秒會有一則新消息。</li>';
+  const key = S.news.map(n => n.at + n.text).join();
+  // 名單沒變就不重畫，避免按到一半按鈕被換掉
+  if ($('news').dataset.key !== key || !$('news').children.length) {
+    $('news').dataset.key = key;
+    $('news').innerHTML = S.news.map(n => `<li><button data-n="${esc(n.text)}"><b>${esc(n.text)}</b><small>${when(n.at)}・${esc(n.sector)}・${kind(story(n.text))}</small></button></li>`).join('') || '<li class="none">目前沒有影響股市的消息。每 1 分 15 秒會有一則。</li>';
+  }
 }
 function table(heads, rows) {
   return `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${i ? heads[i] : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
