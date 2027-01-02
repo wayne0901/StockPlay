@@ -8,7 +8,8 @@ const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, IDLE_MS = 6e5, PRICES_MS = 72e6;
 // 站長贈送的現金。每個 id 只發一次；找不到該暱稱就先不發，下次啟動再試
 const GIFTS = [
   { id: '2027-01-02-1', nick: 'cy_', cash: 40000 },
-  { id: '2027-01-02-2', nick: 'cy_', cash: 40000 } // 合計 80,000
+  { id: '2027-01-02-2', nick: 'cy_', cash: 40000 }, // 合計 80,000
+  { id: '2027-01-02-3', nick: '蟑螂大仙', cash: 80000 }
 ];
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
