@@ -30,7 +30,7 @@ const press = (box, key, val) => box.querySelectorAll('button').forEach(b => b.s
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
 function gate(nick) {
-  S = null; lastNews = null; hidePop(); $('story').close(); $('app').hidden = true; $('gate').hidden = false;
+  S = null; lastNews = lastAuto = null; hidePop(); $('story').close(); $('app').hidden = true; $('gate').hidden = false;
   $('auth').hidden = nick; $('nickform').hidden = !nick; $('gateerr').textContent = '';
 }
 // 網站更新後，開著的舊頁面自動重新載入。同一版只試一次，避免更新途中一直重載
@@ -46,7 +46,7 @@ async function load() {
     $('offline').hidden = true;
     if (!d.me.nick) { if ($('nickform').hidden || $('gate').hidden) gate(true); return; }
     if (d.version !== VERSION) { renew(d.version); return; }
-    S = d; $('gate').hidden = true; $('app').hidden = false; draw(); announce();
+    S = d; $('gate').hidden = true; $('app').hidden = false; draw(); announce(); announceAuto();
   } catch (e) {
     if (my !== seq) return;
     if (e.status === 401) { if ($('gate').hidden || $('auth').hidden) gate(false); }
@@ -99,6 +99,7 @@ function drawList(reset) {
     b.setAttribute('aria-pressed', b.dataset.c === code);
     b.children[1].textContent = px(p); b.children[2].textContent = pct(p / prev - 1);
     b.children[1].className = b.children[2].className = c;
+    b.classList.toggle('auto', !!S.me.auto[b.dataset.c]?.on);
   }
 }
 function drawChart() {
@@ -176,12 +177,42 @@ function openStory(text) {
 $('pop').onclick = e => { if (e.target.closest('.x')) hidePop(); else if (e.target.closest('.open')) openStory($('pop').dataset.n); };
 $('news').onclick = e => { const b = e.target.closest('[data-n]'); if (b) openStory(b.dataset.n); };
 $('story').onclick = e => { if (e.target === $('story') || e.target.closest('.x,[data-close]')) $('story').close(); };
+function autoText(a) {
+  if (!a) return '尚未設定';
+  if (!a.on) return '已關閉';
+  const b = a.buy && a.next !== 'sell' && `等股價跌到 ${px(a.buy.price)} 買進`, s = a.sell && a.next !== 'buy' && `等股價漲到 ${px(a.sell.price)} 賣出`;
+  return '執行中：' + [b, s].filter(Boolean).join('，或');
+}
+// 換股票或設定有變時才填入欄位，避免蓋掉正在輸入的內容
+function drawAuto() {
+  const a = S.me.auto[code], key = JSON.stringify([code, a?.buy, a?.sell]);
+  if ($('auto').dataset.key !== key) {
+    $('auto').dataset.key = key;
+    for (const [id, v] of [['lowp', a?.buy?.price], ['lowq', a?.buy?.qty], ['highp', a?.sell?.price], ['highq', a?.sell?.qty]]) $(id).value = v ?? '';
+  }
+  $('autohead').textContent = `自動交易：${BY[code].name}`;
+  $('autostate').textContent = autoText(a) + (a?.on && S.paused ? '（市場暫停中）' : '');
+  $('auto').classList.toggle('on', !!a?.on);
+  $('autoon').textContent = a?.on ? '更新設定' : '開啟自動'; $('autooff').hidden = !a?.on;
+}
+// 自動成交時通知；離開期間的多筆合併成一則
+let lastAuto = null;
+function announceAuto() {
+  if (S.behind) return;
+  const list = S.me.trades.filter(t => t.auto), at = list[0]?.at || 0;
+  if (lastAuto !== null) {
+    const fresh = list.filter(t => t.at > lastAuto), t = fresh[0];
+    if (fresh.length > 1) toast(`自動交易成交 ${fresh.length} 筆，可到「我的庫存」查看`);
+    else if (t) toast(`自動${t.side === 'buy' ? '買進' : '賣出'} ${BY[t.code].name} ${n0(t.qty)} 股，成交價 ${px(t.price)}`);
+  }
+  lastAuto = Math.max(lastAuto || 0, at);
+}
 function drawMarket() {
   drawList();
   const [p, prev] = quote(code), [o, h, l] = S.code === code ? S.ohl : [p, p, p], d = p - prev, s = BY[code], have = S.me.pos[code]?.q || 0;
   $('quote').innerHTML = `<h2>${esc(s.name)} <small>${s.code}・${s.sector}</small></h2><strong class="${cls(d)}">${px(p)}</strong><b class="${cls(d)}">${sign(d)}${d.toFixed(2)}（${pct(d / prev)}）</b>
     <span class="ohl">昨收 ${px(prev)}　開 ${px(o)}　高 ${px(h)}　低 ${px(l)}　持有 ${n0(have)} 股</span>`;
-  drawChart(); drawOrder();
+  drawChart(); drawOrder(); drawAuto();
   $('mini').innerHTML = S.board.slice(0, 5).map(r => boardRow(r)).join('');
   const key = S.news.map(n => n.at + n.text).join();
   // 名單沒變就不重畫，避免按到一半按鈕被換掉
@@ -201,8 +232,13 @@ function drawMine() {
     const { q, cost } = S.me.pos[c], p = quote(c)[0], v = Math.round(p * q);
     return [`<b>${esc(BY[c].name)}</b> <small>${c}</small>`, n0(q), (cost / q).toFixed(2), px(p), n0(v), gain(v - cost, `（${pct(v / cost - 1)}）`), `<button data-c="${c}">交易</button>`];
   })) : '<p class="none">還沒有持股。到「市場」選一檔股票買進。</p>';
+  const autos = Object.keys(S.me.auto), cond = r => r ? `${px(r.price)}，${n0(r.qty)} 股` : '—';
+  if (!$('autos').contains(document.activeElement)) $('autos').innerHTML = autos.length ? table(['股票', '現價', '低價買進', '高價賣出', '狀態', ''], autos.map(c => {
+    const a = S.me.auto[c];
+    return [`<b>${esc(BY[c].name)}</b> <small>${c}</small>`, px(quote(c)[0]), cond(a.buy), cond(a.sell), autoText(a), `<button data-c="${c}">設定</button>`];
+  })) : '<p class="none">還沒有自動交易。到「市場」選一檔股票，在下單區下方設定。</p>';
   $('trades').innerHTML = S.me.trades.length ? table(['時間', '股票', '買賣', '股數', '成交價', '金額', '已實現損益'], S.me.trades.map(t =>
-    [when(t.at), esc(BY[t.code]?.name || t.code), { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
+    [when(t.at), esc(BY[t.code]?.name || t.code), (t.auto ? '自動' : '') + { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
   const m = S.me, d = m.worth - START_CASH, held = m.worth - m.cash;
@@ -241,7 +277,7 @@ $('sec').innerHTML = '<option value="">全部類別</option><option value="*">�
 $('sec').onchange = e => { sector = e.target.value; drawList(true); };
 $('sort').onchange = e => { sort = e.target.value; drawList(true); };
 $('find').oninput = () => drawList(true);
-$('rows').onclick = $('pos').onclick = e => { if (e.target.id === 'more') { shown += 60; drawList(); return; } const b = e.target.closest('[data-c]'); if (b) pick(b.dataset.c); };
+$('rows').onclick = $('pos').onclick = $('autos').onclick = e => { if (e.target.id === 'more') { shown += 60; drawList(); return; } const b = e.target.closest('[data-c]'); if (b) pick(b.dataset.c); };
 $('side').onclick = e => { if (e.target.dataset.s) { side = e.target.dataset.s; press($('side'), 's', side); drawOrder(); } };
 $('unit').onclick = e => { if (e.target.dataset.u) { unit = +e.target.dataset.u; press($('unit'), 'u', unit); drawOrder(); } };
 $('qty').oninput = drawOrder;
@@ -259,6 +295,18 @@ $('order').onsubmit = async e => {
   } catch (x) { toast(x.status ? x.message : '連線失敗，請到交易紀錄確認是否成交'); }
   sending = false; load();
 };
+async function setAuto(body, done) {
+  $('autoon').disabled = true;
+  try { await call('auto', body); toast(done); document.activeElement?.blur?.(); } catch (x) { toast(x.status ? x.message : '連線失敗，請再試一次'); }
+  $('autoon').disabled = false; load();
+}
+$('auto').onsubmit = e => {
+  e.preventDefault();
+  const num = id => { const v = $(id).value.replace(/,/g, '').trim(); return v === '' ? null : Number(v); };
+  const rule = (p, q, name) => { const price = num(p), qty = num(q); if (price === null && qty === null) return null; if (!(price > 0) || !(qty > 0) || !Number.isInteger(qty)) throw new Error(`請填好${name}的價格與股數（股數為正整數）`); return { price, qty }; };
+  try { setAuto({ code, on: true, buy: rule('lowp', 'lowq', '買進'), sell: rule('highp', 'highq', '賣出') }, `已開啟 ${BY[code].name} 的自動交易`); } catch (x) { toast(x.message); }
+};
+$('autooff').onclick = () => setAuto({ code, on: false }, `已關閉 ${BY[code].name} 的自動交易`);
 new ResizeObserver(() => { if (S && tab === 'market') drawChart(); }).observe($('chart'));
 
 // 登入畫面：K 線組成的台北天際線

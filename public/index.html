@@ -16,7 +16,7 @@
 <meta name="theme-color" content="#b3122b">
 <meta name="claude:search" content="台股模擬交易遊戲。玩家以一百萬元虛擬資金買賣台灣上市公司股票，看 K 線、管理庫存並比較排行榜。紅色天空與 K 線組成的台北天際線。Taiwan stock market trading simulator, paper trading game in Traditional Chinese.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=5f96a740fb">
+<link rel="stylesheet" href="style.css?v=8c5273cb59">
 </head><body>
 <main id="gate" hidden>
   <svg id="sky" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
@@ -59,16 +59,24 @@
         <div class="quick" id="quick"><button type="button" data-p=".25">25%</button><button type="button" data-p=".5">50%</button><button type="button" data-p="1">全部</button></div>
         <p id="est"></p><button class="go" id="send"></button>
       </form>
+      <form id="auto" novalidate>
+        <h3 id="autohead"></h3>
+        <div class="rule"><b>低價買進</b><label>股價低於或等於<input id="lowp" inputmode="decimal" autocomplete="off"></label><label>買進股數<input id="lowq" inputmode="numeric" autocomplete="off"></label></div>
+        <div class="rule"><b>高價賣出</b><label>股價高於或等於<input id="highp" inputmode="decimal" autocomplete="off"></label><label>賣出股數<input id="highq" inputmode="numeric" autocomplete="off"></label></div>
+        <p id="autostate" role="status"></p>
+        <div class="acts"><button class="go" id="autoon"></button><button type="button" id="autooff">關閉自動</button></div>
+        <p class="hint">1 張 = 1,000 股，不需要的那一項可以留空。兩項都設定時會輪流進行：買進後等賣出，賣出後再等買進。只設一項時，成交一次就關閉。現金或持股不足時，會成交買得起或手上有的數量。</p>
+      </form>
     </section>
     <aside><section><h2>總資產前五名</h2><ol id="mini" class="board"></ol></section>
       <section><div class="newshead"><h2>市場消息</h2><button id="sound"></button></div><ul id="news"></ul></section></aside>
   </div>
-  <div class="view" id="mine" hidden><h2>我的庫存</h2><div id="pos"></div><h2>交易紀錄</h2><div id="trades"></div></div>
+  <div class="view" id="mine" hidden><h2>我的庫存</h2><div id="pos"></div><h2>自動交易</h2><div id="autos"></div><h2>交易紀錄</h2><div id="trades"></div></div>
   <div class="view" id="rank" hidden><h2>排行榜</h2><div class="seg" id="boards"><button type="button" data-b="total" aria-pressed="true">總資產</button><button type="button" data-b="daily" aria-pressed="false">每日平均獲利</button></div><p id="count"></p><ol id="board" class="board"></ol></div>
   <footer>起始價取自實際收盤價，之後由遊戲模擬，非真實行情；市場消息除標示「真實新聞」者外皆為虛構，與所列公司無關；消息對股價的影響都是模擬的，不構成投資建議。每位玩家有自己的市場，可調速度或暫停；放在背景仍會繼續（最多補 24 小時），關閉網頁後停止。1 倍速下每 10 分鐘為一個交易日，漲跌幅上限 10%。買賣不收手續費與證交稅。</footer>
 </div>
 <div id="pop" role="status" hidden></div>
 <div id="toast" role="status"></div>
 <dialog id="story" aria-labelledby="storytitle"></dialog>
-<script src="stocks.js?v=5f96a740fb"></script><script src="news.js?v=5f96a740fb"></script><script src="game.js?v=5f96a740fb"></script><script src="art.js?v=5f96a740fb"></script><script src="app.js?v=5f96a740fb"></script>
+<script src="stocks.js?v=8c5273cb59"></script><script src="news.js?v=8c5273cb59"></script><script src="game.js?v=8c5273cb59"></script><script src="art.js?v=8c5273cb59"></script><script src="app.js?v=8c5273cb59"></script>
 </body></html>

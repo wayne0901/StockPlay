@@ -150,3 +150,28 @@ test('每則消息都畫得出插圖', () => {
   assert.ok(new Set(NEWS.map(n => art(n))).size > 250); delete global.window;
 });
 test('版本碼是最新的（改過 public/ 要執行 npm run stamp）', () => { assert.ok(require('../tools/stamp.js')); });
+test('自動交易：每檔分開、低買高賣輪流、只設一邊成交一次、不足時部分成交', () => {
+  const { g, m, u } = mk(), set = (c, p) => { m.p[IDX.get(c)] = p; }, q = c => u.pos[c]?.q || 0, run = () => g.runAuto(u, m, 1);
+  g.setAuto(u, { code: '2330', on: true, buy: { price: 900, qty: 100 }, sell: { price: 1100, qty: 60 } });
+  g.setAuto(u, { code: '2603', on: true, buy: { price: 100, qty: 50 } });
+  set('2330', 1000); set('2603', 101); assert.equal(run(), false);
+  set('2330', 890); assert.equal(run(), true); assert.equal(q('2330'), 100); assert.equal(u.trades[0].price, 890); assert.ok(u.trades[0].auto);
+  assert.equal(run(), false); assert.equal(q('2330'), 100); // 停在低點不會重複買
+  set('2330', 1100); run(); assert.equal(q('2330'), 40); assert.equal(run(), false); set('2330', 900); run(); assert.equal(q('2330'), 140);
+  g.order(u, m, { code: '2330', side: 'sell', qty: 140 }, 0); run(); assert.equal(q('2330'), 100); // 自己賣光後重新等買進
+  set('2330', 1000); set('2603', 100); run(); assert.equal(q('2603'), 50); assert.equal(u.auto['2603'].on, false); assert.equal(run(), false);
+  u.cash = 1050; g.setAuto(u, { code: '2603', on: true, buy: { price: 100, qty: 50 } }); run(); assert.equal(q('2603'), 60); assert.equal(u.cash, 50);
+  g.setAuto(u, { code: '2603', on: true, sell: { price: 100, qty: 999 } }); run(); assert.equal(q('2603'), 0);
+  g.setAuto(u, { code: '2330', on: false }); assert.equal(u.auto['2330'].buy.price, 900); set('2330', 1200); assert.equal(run(), false);
+  const keep = JSON.stringify(u.auto);
+  for (const b of [{}, { buy: { price: 0, qty: 1 } }, { buy: { price: '9', qty: 1 } }, { buy: { price: 9, qty: 1.5 } }, { buy: { price: 10, qty: 1 }, sell: { price: 10, qty: 1 } }, { code: '__proto__', buy: { price: 9, qty: 1 } }, { code: 'x', buy: { price: 9, qty: 1 } }])
+    assert.throws(() => g.setAuto(u, { code: '2330', on: true, ...b }));
+  assert.equal(JSON.stringify(u.auto), keep);
+});
+test('自動交易：離開期間補行情時照樣成交，價格符合條件', () => {
+  const { g, m, u } = mk(), P = 'pageaaaa', p0 = m.price('2330'); let now = m.last; m.control({ speed: 20 }); m.advance(now, P);
+  g.setAuto(u, { code: '2330', on: true, buy: { price: p0 * 0.99, qty: 10 }, sell: { price: p0 * 1.01, qty: 10 } });
+  now += 2 * 36e5; do m.advance(now, P, at => g.runAuto(u, m, at)); while (m.owed > 0);
+  assert.ok(u.trades.length > 3); for (const t of u.trades) { assert.ok(t.side === 'buy' ? t.price <= p0 * 0.99 : t.price >= p0 * 1.01); assert.ok(t.at <= now && t.at >= now - 2 * 36e5); }
+  u.trades.forEach((t, i) => { if (i) assert.notEqual(t.side, u.trades[i - 1].side); });
+});

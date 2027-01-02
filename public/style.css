@@ -60,3 +60,8 @@ h1 small{display:block;font-size:20px;font-weight:700;margin-top:6px}
 #story .pic{position:relative}#story svg{display:block;width:100%;aspect-ratio:2}#story .x{top:10px;right:10px;width:44px;height:44px;background:#2b1518;color:#fff;border-radius:50%}
 #story .body{padding:20px 24px 24px}#story h2{font-size:24px;line-height:1.35;margin:4px 0 10px}#story p{line-height:1.7}#story dl{display:flex;flex-wrap:wrap;gap:8px 32px;margin:16px 0}#story dt{font-size:14px;color:var(--dim)}#story dd{font-weight:700;font-size:18px;margin:0}#story .note{font-size:14px;color:var(--dim);margin-bottom:16px}#story a{color:inherit}
 @media(max-width:760px){#pop{left:16px;bottom:16px}#pop:not([hidden])+#toast{bottom:140px}}
+#auto{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:14px}#auto.on{border:2px solid var(--brand);padding:15px}#auto h3,#auto>p,#auto .acts{grid-column:1/-1}#auto h3{font-size:18px}
+#auto .rule{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}#auto .rule b{grid-column:1/-1}#auto label{font-size:14px;font-weight:400;color:var(--dim)}#auto input{color:var(--ink);background:var(--bg);min-width:0}#autostate{font-weight:700;font-size:15px}#auto .hint{font-size:14px;color:var(--dim);line-height:1.6}
+.acts{display:flex;gap:10px}#auto h3{margin:0}#autooff{flex:none;border:1px solid var(--dim);white-space:nowrap}
+#rows .auto small::after{content:"自動";margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--brand);color:#fff;font-size:12px}
+@media(max-width:760px){#auto{grid-template-columns:minmax(0,1fr)}}

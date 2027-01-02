@@ -8,7 +8,7 @@
   // 知名上市公司與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
   const SRC = typeof module !== 'undefined' ? require('./stocks.js') : root.TG_STOCKS;
   const STOCKS = SRC.list, N = STOCKS.length;
-  const BUILD = '5f96a740fb', VERSION = SRC.date + '/' + N + '/' + BUILD; // BUILD 由 npm run stamp 產生
+  const BUILD = '8c5273cb59', VERSION = SRC.date + '/' + N + '/' + BUILD; // BUILD 由 npm run stamp 產生
   const IDX = new Map(STOCKS.map((s, i) => [s.code, i])), BY = Object.fromEntries(STOCKS.map(s => [s.code, s]));
   const FUNDS = ['ETF', 'ETN', 'REITs'], CALM = [...FUNDS, '特別股'];
   const isFund = s => FUNDS.includes(s.sector);
@@ -72,7 +72,8 @@
     setLimits(i) { [this.hi[i], this.lo[i]] = limits(this.prev[i], FUND[i]); }
     // 依玩家選的速度推進。page 是網頁開啟期間不變的代號：同一頁回來，代表只是放在背景，補上整段時間；
     // 換了一頁（關閉後重開）則空檔完全不計，市場等於停著
-    advance(now, page) {
+    // onTick(時間) 在每次價格變動後呼叫，供自動交易檢查
+    advance(now, page, onTick) {
       const open = !!page && page === this.page, gap = Math.min(Math.max(now - this.last, 0), open ? MAX_AWAY : page ? 0 : MAX_GAP);
       if (page) { if (!open) this.owed = 0; this.page = page; }
       this.last = now;
@@ -85,7 +86,7 @@
         this.owed -= step; this.newsCarry += step;
         if (this.newsCarry >= NEWS_MS) { this.newsCarry = 0; this.publish(now - this.owed); }
         this.carry += step * this.speed;
-        while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(); budget--; }
+        while (this.carry >= TICK_MS) { this.carry -= TICK_MS; this.tick(); budget--; onTick?.(now - this.owed); }
       }
     }
     publish(now) {
@@ -210,6 +211,7 @@
     // 持股若已移出清單，以最後價格折現。回傳是否有變動
     cashOut(u, m, now) {
       let changed = false;
+      for (const code in u.auto) if (!IDX.has(code)) { delete u.auto[code]; changed = true; }
       for (const code of Object.keys(u.pos)) {
         if (IDX.has(code)) continue;
         const { q, cost } = u.pos[code], price = m.gone.get(code) ?? cost / q, net = Math.round(price * q);
@@ -218,6 +220,43 @@
       }
       u.trades.length = Math.min(u.trades.length, 100);
       return changed;
+    }
+    // 自動交易：每檔股票各自設定 { on, buy: { price, qty } | null, sell: 同左, next }
+    // next 是下一步：剛買進就等賣出，剛賣出就等買進，兩者皆可時為空，避免價格停在低點時一直買
+    setAuto(u, { code, on, buy, sell }) {
+      if (!u.nick) throw new GameError('請先設定暱稱');
+      if (typeof code !== 'string' || !IDX.has(code)) throw new GameError('找不到這檔股票');
+      u.auto ||= {};
+      if (on !== true) { if (u.auto[code]) u.auto[code].on = false; return; }
+      const rule = (r, name) => {
+        if (r == null) return null;
+        if (typeof r.price !== 'number' || !(r.price > 0 && r.price <= 1e6)) throw new GameError(name + '價格需大於 0');
+        if (!Number.isSafeInteger(r.qty) || r.qty < 1 || r.qty > 1e8) throw new GameError(name + '股數需為正整數');
+        return { price: r.price, qty: r.qty };
+      };
+      buy = rule(buy, '買進'); sell = rule(sell, '賣出');
+      if (!buy && !sell) throw new GameError('請至少設定買進或賣出其中一項');
+      if (buy && sell && buy.price >= sell.price) throw new GameError('賣出價格要高於買進價格');
+      u.auto[code] = { on: true, buy, sell, next: '' };
+    }
+    // 檢查一次所有自動交易，回傳是否有成交。現金或持股不足時，成交能買或能賣的數量
+    runAuto(u, m, now) {
+      let traded = false;
+      for (const code in u.auto) {
+        const a = u.auto[code];
+        if (!a.on || !IDX.has(code)) continue;
+        const price = m.price(code), have = u.pos[code]?.q || 0;
+        if (a.next === 'sell' && !have) a.next = ''; // 玩家已自己賣光，重新等待買進
+        let side = '', qty = 0;
+        if (a.buy && a.next !== 'sell' && price <= a.buy.price) {
+          side = 'buy'; qty = Math.min(a.buy.qty, Math.max(0, Math.floor(u.cash / price)));
+          while (qty > 0 && Math.round(price * qty) > u.cash) qty--;
+        } else if (a.sell && a.next !== 'buy' && price >= a.sell.price) { side = 'sell'; qty = Math.min(a.sell.qty, have); }
+        if (!qty) continue;
+        this.order(u, m, { code, side, qty }, now).auto = true; traded = true;
+        if (a.buy && a.sell) a.next = side === 'buy' ? 'sell' : 'buy'; else a.on = false; // 只設一邊時，成交一次就結束
+      }
+      return traded;
     }
     settle(u, m) {
       let v = u.cash;
@@ -260,7 +299,7 @@
       const daily = rankBy(all.filter(x => x.days >= MIN_DAYS), x => Math.round((x.worth - START_CASH) / x.days));
       const mine = rows => rows.find(r => r.me)?.rank || 0;
       return {
-        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
+        me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, auto: u.auto || {}, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
         speed: m.speed, paused: m.paused, behind: !m.paused && m.owed > 0,
         players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news.filter(n => n.to > m.t), // 只給還在影響股價的
         version: VERSION, p: Array.from(m.p), prev: Array.from(m.prev), // 依 STOCKS 順序

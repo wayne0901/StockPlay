@@ -88,7 +88,9 @@ async function createBackend(q) {
       if (game.cashOut(u, e.m, Date.now())) persist(e);
       for (const x of live.values()) if (Date.now() - x.m.last > IDLE_MS && x !== e) { persist(x); live.delete(x.u.id); }
     }
-    e.m.advance(Date.now(), page);
+    let traded = false;
+    e.m.advance(Date.now(), page, at => { if (game.runAuto(u, e.m, at)) traded = true; });
+    if (traded) persist(e);
     return e;
   }
   function persist(e) { game.settle(e.u, e.m); putMarket(e.u.id, JSON.stringify(e.m)); save(e.u); e.savedAt = Date.now(); }
@@ -150,6 +152,7 @@ async function createBackend(q) {
       }
       case 'POST /api/speed': { const e = marketOf(user, page); e.m.control(body); persist(e); return { ok: true }; }
       case 'POST /api/nick': game.setNick(user, body.nick); save(user); return { ok: true };
+      case 'POST /api/auto': { const e = marketOf(user, page); game.setAuto(user, body); persist(e); return { ok: true }; }
       // 成交時一併存市場，避免重啟後價格退回成交之前
       case 'POST /api/order': { const e = marketOf(user, page), tr = game.order(user, e.m, body, Date.now()); persist(e); return tr; }
     }

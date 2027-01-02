@@ -9,10 +9,11 @@
   setInterval(save, 15000);
   window.TG_LOCAL = async (path, body, page) => {
     try {
-      market.advance(Date.now(), page);
+      market.advance(Date.now(), page, at => game.runAuto(me, market, at));
       if (path.startsWith('state')) return structuredClone(game.view(me, market, path.split('=')[1]));
       if (path === 'nick') game.setNick(me, body.nick);
       else if (path === 'order') { const t = game.order(me, market, body, Date.now()); save(); return t; }
+      else if (path === 'auto') game.setAuto(me, body);
       else if (path === 'speed') market.control(body);
       else if (path === 'logout') me = game.addPlayer(1);
       save(); return { ok: true };
