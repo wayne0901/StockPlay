@@ -149,3 +149,4 @@ test('每則消息都畫得出插圖', () => {
   for (const n of NEWS) assert.ok(!/undefined|NaN/.test(art(n)), n.text);
   assert.ok(new Set(NEWS.map(n => art(n))).size > 250); delete global.window;
 });
+test('版本碼是最新的（改過 public/ 要執行 npm run stamp）', () => { assert.ok(require('../tools/stamp.js')); });

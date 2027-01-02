@@ -7,7 +7,8 @@
 
   // 知名上市公司與 ETF，資料在 stocks.js（由 tools/update-stocks.js 產生）
   const SRC = typeof module !== 'undefined' ? require('./stocks.js') : root.TG_STOCKS;
-  const STOCKS = SRC.list, N = STOCKS.length, VERSION = SRC.date + '/' + N;
+  const STOCKS = SRC.list, N = STOCKS.length;
+  const BUILD = '5f96a740fb', VERSION = SRC.date + '/' + N + '/' + BUILD; // BUILD 由 npm run stamp 產生
   const IDX = new Map(STOCKS.map((s, i) => [s.code, i])), BY = Object.fromEntries(STOCKS.map(s => [s.code, s]));
   const FUNDS = ['ETF', 'ETN', 'REITs'], CALM = [...FUNDS, '特別股'];
   const isFund = s => FUNDS.includes(s.sector);

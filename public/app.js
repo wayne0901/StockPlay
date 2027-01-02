@@ -33,6 +33,11 @@ function gate(nick) {
   S = null; lastNews = null; hidePop(); $('story').close(); $('app').hidden = true; $('gate').hidden = false;
   $('auth').hidden = nick; $('nickform').hidden = !nick; $('gateerr').textContent = '';
 }
+// 網站更新後，開著的舊頁面自動重新載入。同一版只試一次，避免更新途中一直重載
+function renew(v) {
+  let tried; try { tried = sessionStorage.getItem('renewed'); sessionStorage.setItem('renewed', v); } catch { tried = v; }
+  if (tried === v) toast('遊戲已更新，請重新整理頁面'); else location.reload();
+}
 async function load() {
   const my = ++seq;
   try {
@@ -40,8 +45,7 @@ async function load() {
     if (my !== seq) return;
     $('offline').hidden = true;
     if (!d.me.nick) { if ($('nickform').hidden || $('gate').hidden) gate(true); return; }
-    // 股票清單更新後，舊頁面的順序會對不上
-    if (d.version !== VERSION) { toast('股票清單已更新，請重新整理頁面'); return; }
+    if (d.version !== VERSION) { renew(d.version); return; }
     S = d; $('gate').hidden = true; $('app').hidden = false; draw(); announce();
   } catch (e) {
     if (my !== seq) return;
@@ -141,10 +145,15 @@ function announce() {
   if (!document.hidden) ding();
 }
 // 瀏覽器規定要先點過頁面才能出聲
-function wake() { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch {} }
-for (const e of ['pointerup', 'keydown']) addEventListener(e, wake);
+function wake() { try { audio ||= new AudioContext(); if (audio.state !== 'running') audio.resume().catch(() => {}); } catch {} }
+// iPad 與 iPhone 切換 App 後聲音會被系統中斷，下次點畫面時要再喚醒
+for (const e of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(e, wake);
 function ding() {
-  if (!sound || audio?.state !== 'running') return;
+  if (!sound || !audio) return;
+  if (audio.state !== 'running') { const at = Date.now(); audio.resume().then(() => { if (Date.now() - at < 2000) ring(); }).catch(() => {}); return; }
+  ring();
+}
+function ring() {
   const t = audio.currentTime;
   for (const [f, v, len] of [[1568, .22, 1.3], [3136, .07, .7], [4704, .03, .35]]) {
     const o = audio.createOscillator(), g = audio.createGain();
