@@ -250,7 +250,6 @@
         me: { nick: u.nick, cash: u.cash, pos: u.pos, trades: u.trades, worth: u.worth, days: u.days, rank: mine(total), dailyRank: mine(daily) },
         speed: m.speed, paused: m.paused, behind: !m.paused && m.owed > 0,
         players: all.length, board: total.slice(0, 100), dailyPlayers: daily.length, dailyBoard: daily.slice(0, 100), news: m.news,
-        left: (TICKS_PER_DAY - (m.t && (m.t - 1) % TICKS_PER_DAY + 1)) * TICK_MS / 1000,
         version: VERSION, p: Array.from(m.p), prev: Array.from(m.prev), // 依 STOCKS 順序
         ...(IDX.has(code) ? { code, ...m.detail(code) } : { candles: [] })
       };

@@ -145,9 +145,9 @@ function drawMine() {
     [when(t.at), esc(BY[t.code]?.name || t.code), { buy: '買進', sell: '賣出', out: '下架折現' }[t.side], n0(t.qty), px(t.price), n0(t.net), t.pnl === null ? '—' : gain(t.pnl)])) : '<p class="none">成交後會列在這裡，保留最近 100 筆。</p>';
 }
 function draw() {
-  const m = S.me, d = m.worth - START_CASH, L = Math.round(S.left / S.speed);
+  const m = S.me, d = m.worth - START_CASH;
   $('who').textContent = m.nick;
-  $('sum').innerHTML = [['總資產', '$' + n0(m.worth), cls(d)], ['可用現金', '$' + n0(m.cash)], ['總損益', `${sign(d)}${n0(d)}（${pct(d / START_CASH)}）`, cls(d)], ['排名', `第 ${m.rank} 名，共 ${S.players} 人`], ['距離收盤', S.paused ? '已暫停' : `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`]]
+  $('sum').innerHTML = [['總資產', '$' + n0(m.worth), cls(d)], ['持股市值', '$' + n0(m.worth - m.cash)], ['可用現金', '$' + n0(m.cash)], ['總損益', `${sign(d)}${n0(d)}（${pct(d / START_CASH)}）`, cls(d)], ['排名', `第 ${m.rank} 名，共 ${S.players} 人`]]
     .map(([a, b, c = '']) => `<div><dt>${a}</dt><dd class="${c}">${b}</dd></div>`).join('');
   $('pause').textContent = S.paused ? '繼續' : '暫停'; $('pause').setAttribute('aria-pressed', S.paused);
   press($('rates'), 'r', S.speed);
