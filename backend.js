@@ -5,11 +5,12 @@ const crypto = require('node:crypto');
 const { Market, Game, GameError, STOCKS } = require('./public/game.js');
 
 const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, IDLE_MS = 6e5, PRICES_MS = 72e6;
-// 站長贈送的現金。每個 id 只發一次；找不到該暱稱就先不發，下次啟動再試
+// 站長贈送的現金。每個 id 只發一次；找不到該暱稱就先不發，下次啟動再試。
+// revoked：收回。已發出的扣回一次（已花掉的話現金會變負數），還沒發的就不再發
 const GIFTS = [
   { id: '2027-01-02-1', nick: 'cy_', cash: 40000 },
   { id: '2027-01-02-2', nick: 'cy_', cash: 40000 }, // 合計 80,000
-  { id: '2027-01-02-3', nick: '蟑螂大仙', cash: 80000 }
+  { id: '2027-01-02-3', nick: '蟑螂大仙', cash: 80000, revoked: true }
 ];
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
@@ -70,8 +71,9 @@ async function createBackend(q) {
 
   for (const g of GIFTS) {
     const u = [...game.users.values()].find(x => x.nick === g.nick);
-    if (!u || getKv('gift:' + g.id)) continue;
-    u.cash += g.cash; u.worth += g.cash; save(u); setKv('gift:' + g.id, Date.now());
+    const given = getKv('gift:' + g.id), key = (g.revoked ? 'giftback:' : 'gift:') + g.id, cash = g.revoked ? -g.cash : g.cash;
+    if (!u || getKv(key) || (g.revoked && !given)) continue;
+    u.cash += cash; u.worth += cash; save(u); setKv(key, Date.now());
   }
 
   // 只把正在玩的玩家的市場放在記憶體，閒置 10 分鐘後存檔移除

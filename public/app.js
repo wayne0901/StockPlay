@@ -54,7 +54,7 @@ async function load() {
 const quote = c => { const i = IDX.get(c); return [S.p[i], S.prev[i]]; };
 const shares = () => { const v = Number($('qty').value.replace(/,/g, '')); return Number.isInteger(v) && v > 0 ? v * unit : 0; };
 function maxBuy(p) {
-  let q = Math.floor(S.me.cash / p);
+  let q = Math.max(0, Math.floor(S.me.cash / p));
   while (q > 0 && Math.round(p * q) > S.me.cash) q--;
   return q;
 }
