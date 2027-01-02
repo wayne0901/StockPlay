@@ -10,7 +10,8 @@ const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, IDLE_MS = 6e5, PRICES_MS = 72e6;
 const GIFTS = [
   { id: '2027-01-02-1', nick: 'cy_', cash: 40000 },
   { id: '2027-01-02-2', nick: 'cy_', cash: 40000 }, // 合計 80,000
-  { id: '2027-01-02-3', nick: '蟑螂大仙', cash: 80000, revoked: true }
+  { id: '2027-01-02-3', nick: '蟑螂大仙', cash: 80000, revoked: true },
+  { id: '2027-01-02-4', nick: 'cy_', cash: 100000 }
 ];
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
