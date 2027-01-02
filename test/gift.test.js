@@ -1,0 +1,11 @@
+const { test } = require('node:test'), assert = require('node:assert'), { DatabaseSync } = require('node:sqlite');
+const { createBackend } = require('../backend.js');
+test('贈送現金只發給指定玩家，而且只發一次', async () => {
+  const db = new DatabaseSync(':memory:'), q = (s, ...a) => db.prepare(s).all(...a);
+  await createBackend(q);
+  const add = (id, nick) => q('INSERT INTO users VALUES(?,?,?,?)', id, 'acc' + id, 'x', JSON.stringify({ id, nick, cash: 500000, pos: {}, trades: [], worth: 500000 }));
+  const cash = id => JSON.parse(q('SELECT data FROM users WHERE id=?', id)[0].data).cash;
+  add(1, 'cy'); await createBackend(q); assert.equal(cash(1), 500000);
+  add(2, 'cy_'); for (let i = 0; i < 3; i++) await createBackend(q);
+  assert.equal(cash(1), 500000); assert.equal(cash(2), 540000);
+});

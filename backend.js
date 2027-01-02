@@ -5,6 +5,8 @@ const crypto = require('node:crypto');
 const { Market, Game, GameError, STOCKS } = require('./public/game.js');
 
 const SESSION_MS = 30 * 864e5, SAVE_MS = 15000, IDLE_MS = 6e5, PRICES_MS = 72e6;
+// 站長贈送的現金。每個 id 只發一次；找不到該暱稱就先不發，下次啟動再試
+const GIFTS = [{ id: '2027-01-02-1', nick: 'cy_', cash: 40000 }];
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
 
@@ -60,6 +62,12 @@ async function createBackend(q) {
     const m = new Market({ ...legacy, last: Date.now() }, prices.bases), json = JSON.stringify(m);
     for (const u of game.users.values()) { putMarket(u.id, json); game.settle(u, m); save(u); }
     q("DELETE FROM kv WHERE k='market'");
+  }
+
+  for (const g of GIFTS) {
+    const u = [...game.users.values()].find(x => x.nick === g.nick);
+    if (!u || getKv('gift:' + g.id)) continue;
+    u.cash += g.cash; u.worth += g.cash; save(u); setKv('gift:' + g.id, Date.now());
   }
 
   // 只把正在玩的玩家的市場放在記憶體，閒置 10 分鐘後存檔移除
